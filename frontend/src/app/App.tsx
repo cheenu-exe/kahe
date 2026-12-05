@@ -6,6 +6,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { LoginPage } from '../features/auth/LoginPage';
 import { DiscoveryPage } from '../features/discovery/DiscoveryPage';
 import { HackathonDetailsPage } from '../features/discovery/HackathonDetailsPage';
+import { clearDiscoveryCache } from '../features/discovery/DiscoveryPage';
 import './app.css';
 
 type Page = 'Dashboard' | 'Hackathon discovery' | 'Participant data collection' | 'Student registry' | 'Verification queue' | 'Reports' | 'Integrations' | 'Import & collection logs' | 'Admin settings';
@@ -28,6 +29,7 @@ export function App() {
   async function signOut() {
     const csrf = document.cookie.split('; ').find(item => item.startsWith('kahe_csrf='))?.split('=').slice(1).join('=');
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: csrf ? { 'X-CSRF-Token': decodeURIComponent(csrf) } : {} }).catch(() => undefined);
+    clearDiscoveryCache();
     setUser(null); navigate('Dashboard');
   }
   if (checking) return <div className="login-page"><div className="login-card loading-card"><BrandMark/><p>Checking secure session…</p></div></div>;
