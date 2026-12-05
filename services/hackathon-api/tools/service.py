@@ -3,6 +3,7 @@ import json
 import os
 import re
 import threading
+import queue
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
@@ -10,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 import all_platforms_report as scraper
 import engine_adapter
@@ -490,6 +492,86 @@ def _get_snapshot(force: bool = False) -> dict:
         }
         _cache_created = time.monotonic()
         return _cache
+
+
+
+def _iter_platform(platform: str):
+    if platform == "unstop":
+        yield from (
+            _engine_event(platform, fields)
+            for fields in engine_adapter.iter_unstop_events()
+        )
+        return
+    for event in _fetch_platform(platform):
+        yield event
+
+
+def _stream_discovery_events():
+    """Emit each discovered event immediately while all source workers continue."""
+    updates = queue.Queue()
+    generated_at = _now()
+    workers = len(SOURCE_NAMES)
+    merged = {event.get("id"): event for event in ((_cache or {}).get("data") or []) if event.get("id")}
+    reports = []
+
+    def run_source(platform):
+        try:
+            count = 0
+            for event in _iter_platform(platform):
+                if not _is_current(event):
+                    continue
+                updates.put(("event", platform, event))
+                count += 1
+            updates.put(("source_done", platform, {"count": count, "status": "success" if count else "empty"}))
+        except Exception as exc:
+            updates.put(("source_done", platform, {"count": 0, "status": "failed", "error": str(exc)}))
+
+    pool = ThreadPoolExecutor(max_workers=workers)
+    for platform in SOURCE_NAMES:
+        pool.submit(run_source, platform)
+
+    finished = 0
+    try:
+        while finished < workers:
+            try:
+                kind, platform, payload = updates.get(timeout=15)
+            except queue.Empty:
+                yield f"event: heartbeat\\ndata: {{}}\\n\\n"
+                continue
+            if kind == "event":
+                event = payload
+                event_id = event.get("id")
+                if event_id:
+                    merged[event_id] = {**merged.get(event_id, {}), **event}
+                events = list(merged.values())
+                counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
+                global _cache, _cache_created
+                _cache = {
+                    "status": "success", "count": len(events), "data": events,
+                    "platform_counts": counts, "generated_at": generated_at,
+                    "sources": list(reports), "loading": True, "stale": False,
+                }
+                yield "event: hackathon\\ndata: " + json.dumps(event, ensure_ascii=False) + "\\n\\n"
+            else:
+                reports.append({"platform": platform, **payload})
+                finished += 1
+                yield "event: source_done\\ndata: " + json.dumps({"platform": platform, **payload}) + "\\n\\n"
+        events = list(merged.values())
+        counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
+        _cache = {
+            "status": "success", "count": len(events), "data": events,
+            "platform_counts": counts, "generated_at": generated_at,
+            "sources": reports, "loading": False, "stale": False,
+        }
+        _cache_created = time.monotonic()
+        yield "event: complete\\ndata: " + json.dumps({"count": len(events), "generated_at": generated_at}) + "\\n\\n"
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+@app.get("/api/v1/hackathons/stream")
+def stream_hackathons():
+    return StreamingResponse(_stream_discovery_events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/health")
