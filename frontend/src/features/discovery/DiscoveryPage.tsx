@@ -11,9 +11,11 @@ const ALL_DISTRICTS_LABEL = 'All districts';
 type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean };
 let discoveryCache: DiscoveryCache | null = null;
 let discoveryInFlight: Promise<DiscoveryCache> | null = null;
+let discoveryCacheVersion = 0;
 
 /** Clear session-scoped results when the authenticated user signs out. */
 export function clearDiscoveryCache() {
+  discoveryCacheVersion += 1;
   discoveryCache = null;
   discoveryInFlight = null;
 }
@@ -21,6 +23,7 @@ export function clearDiscoveryCache() {
 async function getDiscoverySnapshot(forceRefresh = false): Promise<DiscoveryCache> {
   if (!forceRefresh && discoveryCache) return discoveryCache;
   if (!discoveryInFlight) {
+    const requestVersion = discoveryCacheVersion;
     discoveryInFlight = (async () => {
       const eventsUrl = forceRefresh ? '/api/discovery/hackathons?refresh=true' : '/api/discovery/hackathons';
       const [eventsResponse, healthResponse] = await Promise.all([
@@ -36,10 +39,10 @@ async function getDiscoverySnapshot(forceRefresh = false): Promise<DiscoveryCach
       if (!Array.isArray(result.data)) throw new Error('The scraper response did not contain an event list.');
       return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected) };
     })().then(snapshot => {
-      discoveryCache = snapshot;
+      if (requestVersion === discoveryCacheVersion) discoveryCache = snapshot;
       return snapshot;
     }).finally(() => {
-      discoveryInFlight = null;
+      if (requestVersion === discoveryCacheVersion) discoveryInFlight = null;
     });
   }
   return discoveryInFlight;
