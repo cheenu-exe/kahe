@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import './discovery.css';
 
 type HackathonDetail = {
+  source_records?: {id:string;platform:string;url?:string|null;registration_url?:string|null}[];
   poster_url?: string | null; banner_url?: string | null;
   title?: string; platform?: string; mode?: string; location?: string | null;
   event_start_date?: string | null; event_end_date?: string | null;
@@ -54,6 +55,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
     {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+    {event.source_records && event.source_records.length>1 && <section className="panel detail-panel"><h2>Available registration platforms</h2><div className="ws-tabs">{event.source_records.map(source=>{const url=httpUrl(source.registration_url)||httpUrl(source.url);return url?<a key={source.id} className="button-secondary" href={url} target="_blank" rel="noopener noreferrer">{source.platform} <ArrowUpRight size={14}/></a>:null})}</div></section>}
     <div className="detail-cards">
       <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ...(showLocation ? [['Location', event.location || 'Location to be announced'] as [string, string | null | undefined]] : []), ['Mode', mode]]}/>
       <Card title="Who can join" rows={[['Team size', event.team_size], ['Eligibility', event.eligibility], ['Organizer', event.organizer]]}/>

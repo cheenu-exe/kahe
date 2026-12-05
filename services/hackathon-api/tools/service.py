@@ -15,6 +15,7 @@ from fastapi.responses import StreamingResponse
 
 import all_platforms_report as scraper
 import engine_adapter
+from event_normalization import normalize_events, platform_counts
 
 app = FastAPI(title="KAHE Python Hackathon Scraper", docs_url=None, redoc_url=None)
 SOURCE_NAMES = {
@@ -372,14 +373,13 @@ def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
 
     def publish_partial() -> None:
         global _cache
-        counts = {key: 0 for key in SOURCE_NAMES}
-        for event in events:
-            counts[event["platform"]] = counts.get(event["platform"], 0) + 1
+        normalized = normalize_events(events)
+        counts = platform_counts(normalized, SOURCE_NAMES)
         # Publish each completed source so the UI can render before every source finishes.
         _cache = {
             "status": "success",
-            "count": len(events),
-            "data": list(events),
+            "count": len(normalized),
+            "data": normalized,
             "platform_counts": counts,
             "generated_at": generated_at,
             "sources": list(reports),
@@ -431,7 +431,7 @@ def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
             "last_successful_sync": None,
             "message": "Failed: Timed out",
         })
-    return events, reports
+    return normalize_events(events), reports
 
 
 def _refresh_snapshot_in_background() -> None:
@@ -483,9 +483,7 @@ def _get_snapshot(force: bool = False) -> dict:
             return _cache
         generated_at = _now()
         events, reports = _scrape_all(generated_at)
-        counts = {key: 0 for key in SOURCE_NAMES}
-        for event in events:
-            counts[event["platform"]] = counts.get(event["platform"], 0) + 1
+        counts = platform_counts(events, SOURCE_NAMES)
         _cache = {
             "status": "success",
             "count": len(events),
@@ -516,7 +514,7 @@ def _stream_discovery_events():
     updates = queue.Queue()
     generated_at = _now()
     workers = len(SOURCE_NAMES)
-    merged = {event.get("id"): event for event in ((_cache or {}).get("data") or []) if event.get("id")}
+    merged = {}
     reports = []
 
     def run_source(platform):
@@ -551,8 +549,8 @@ def _stream_discovery_events():
                 event_id = event.get("id")
                 if event_id:
                     merged[event_id] = {**merged.get(event_id, {}), **event}
-                events = list(merged.values())
-                counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
+                events = normalize_events(merged.values())
+                counts = platform_counts(events, SOURCE_NAMES)
                 _cache = {
                     "status": "success", "count": len(events), "data": events,
                     "platform_counts": counts, "generated_at": generated_at,
@@ -563,15 +561,15 @@ def _stream_discovery_events():
                 reports.append({"platform": platform, **payload})
                 finished += 1
                 yield "event: source_done\ndata: " + json.dumps({"platform": platform, **payload}) + "\n\n"
-        events = list(merged.values())
-        counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
+        events = normalize_events(merged.values())
+        counts = platform_counts(events, SOURCE_NAMES)
         _cache = {
             "status": "success", "count": len(events), "data": events,
             "platform_counts": counts, "generated_at": generated_at,
             "sources": reports, "loading": False, "stale": False,
         }
         _cache_created = time.monotonic()
-        yield "event: complete\ndata: " + json.dumps({"count": len(events), "generated_at": generated_at}) + "\n\n"
+        yield "event: complete\ndata: " + json.dumps({"count": len(events), "generated_at": generated_at, "data": events}) + "\n\n"
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -603,7 +601,7 @@ def list_hackathons(
     selected_mode = mode.lower() if mode else None
     data = [
         event for event in snapshot["data"]
-        if (selected_platforms is None or event["platform"] in selected_platforms)
+        if (selected_platforms is None or bool(selected_platforms.intersection(event.get("source_platforms") or [event["platform"]])))
         and (selected_mode is None or event["mode"] == selected_mode)
     ]
     result = dict(snapshot)
@@ -615,7 +613,7 @@ def list_hackathons(
 @app.get("/api/v1/hackathons/{event_id}")
 def get_hackathon(event_id: str):
     for event in _get_snapshot()["data"]:
-        if event["id"] == event_id:
+        if event["id"] == event_id or event_id in event.get("aliases", []):
             return {"status": "success", "data": event}
     raise HTTPException(status_code=404, detail="Event not found.")
 

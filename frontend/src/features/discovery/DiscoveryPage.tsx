@@ -4,7 +4,7 @@ import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, typ
 import './discovery.css';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
-type Hackathon = { banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
+type Hackathon = { source_platforms?: string[]; aliases?: string[]; source_records?: {id:string;platform:string;url?:string|null;registration_url?:string|null}[]; banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
 const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill', 'Devnovate'];
 const ALL_DISTRICTS_LABEL = 'All districts';
 // Keep discovery controls while navigating between the list and event details.
@@ -12,7 +12,7 @@ type DiscoveryFilters = { search: string; platform: string; mode: string; distri
 const EVENTS_PER_PAGE = 12;
 let discoveryFilters: DiscoveryFilters = { search: '', platform: 'All platforms', mode: 'All modes', districtFilter: ALL_DISTRICTS, page: 1 };
 type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean; loading: boolean; stale: boolean };
-const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v2';
+const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v3';
 const LEGACY_DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
 function readStoredDiscoveryCache(): DiscoveryCache | null {
   try {
@@ -56,6 +56,7 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '', generatedAt: string | null = null, complete = false;
+    let canonical: Hackathon[] | null = null;
     const byId = new Map<string,Hackathon>();
     const failed = new Set<string>();
     const publishLive = () => {
@@ -64,7 +65,7 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
       for (const [id,event] of byId) merged.set(id,{...merged.get(id),...event});
       if (!merged.size) return;
       const events = [...merged.values()];
-      liveDiscoverySnapshot = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt:discoveryCache?.generatedAt || new Date().toISOString(),connected:true,loading:true,stale:false};
+      liveDiscoverySnapshot = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>(e.source_platforms||[e.platform]).some(p=>p.toLowerCase()===name.toLowerCase())).length])),generatedAt:discoveryCache?.generatedAt || new Date().toISOString(),connected:true,loading:true,stale:false};
       window.dispatchEvent(new Event('discovery-live-update'));
     };
     try {
@@ -80,7 +81,7 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
           const payload = JSON.parse(line.slice(6));
           if (name === 'hackathon' && payload?.id) {byId.set(payload.id,{...byId.get(payload.id),...payload});publishLive();}
           if (name === 'source_done' && payload.status === 'failed') failed.add(String(payload.platform).toLowerCase());
-          if (name === 'complete') {complete=true;generatedAt=payload.generated_at || new Date().toISOString();}
+          if (name === 'complete') {complete=true;generatedAt=payload.generated_at || new Date().toISOString();if(Array.isArray(payload.data))canonical=payload.data;}
         }
       }
     } finally { await reader.cancel().catch(()=>undefined); }
@@ -91,8 +92,9 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
       if (failed.has(event.platform.toLowerCase()) && !byId.has(event.id)) byId.set(event.id,event);
     }
     if (failed.size && !byId.size) throw new Error('No reliable refreshed events received. Previous results retained.');
-    const events = [...byId.values()];
-    const snapshot: DiscoveryCache = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt,connected:true,loading:false,stale:failed.size>0};
+    const events = canonical ?? [...byId.values()];
+    if(canonical)for(const old of discoveryCache?.events||[]){if((old.source_platforms||[old.platform]).every(p=>failed.has(p.toLowerCase()))&&!events.some(e=>e.id===old.id||e.aliases?.includes(old.id)||old.aliases?.includes(e.id)))events.push(old);}
+    const snapshot: DiscoveryCache = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>(e.source_platforms||[e.platform]).some(p=>p.toLowerCase()===name.toLowerCase())).length])),generatedAt,connected:true,loading:false,stale:failed.size>0};
     discoveryCache=snapshot; liveDiscoverySnapshot=null; persistDiscoveryCache(snapshot);
     window.dispatchEvent(new Event('discovery-snapshot-updated'));
     return snapshot;
@@ -110,7 +112,7 @@ export async function prefetchDiscovery() {
 }
 
 export function getCachedHackathonDetails(id: string) {
-  const event = discoveryCache?.events.find(item => item.id === id);
+  const event = discoveryCache?.events.find(item => item.id === id || item.aliases?.includes(id));
   if (!event) return null;
   return {
     ...event,
@@ -142,7 +144,7 @@ export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: {
     else setLocalFailures(old=>new Set([...old,url]));
   };
   return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <div className="event-poster">{candidates.length ? "Source image could not load" : "Source poster unavailable"}</div>}
-    <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
+    <div className="event-card-top"><span className="platform-label">{(event.source_platforms || [event.platform]).join(' · ') || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>
     <div className="event-actions"><button className="button-secondary" onClick={() => event.id && onViewDetails(event.id)} disabled={!event.id}>View details</button>{eventUrl ? <a className="button-primary" href={eventUrl} target="_blank" rel="noopener noreferrer">Register <ArrowUpRight size={15}/></a> : <span className="event-link-disabled">Registration link unavailable</span>}</div>
@@ -178,7 +180,7 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     return ()=>{window.removeEventListener('refresh-discovery',refresh);window.removeEventListener('discovery-snapshot-updated',updated);};
   },[load,applySnapshot]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
-  const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${event.platform} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && event.platform.toLowerCase() !== platform.toLowerCase()) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
+  const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${(event.source_platforms||[event.platform]).join(' ')} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && !(event.source_platforms || [event.platform]).some(p=>p.toLowerCase()===platform.toLowerCase())) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
   // Stable partition after filters, before pagination. Never drop events or alter totals.
   const ordered = useMemo(()=>{
     const withPoster: Hackathon[] = [], withoutPoster: Hackathon[] = [];
