@@ -4,7 +4,7 @@ The user-supplied Python scraper is now the active discovery service for the KAH
 
 ## Supported coverage
 
-The scraper queries exactly six public sources: Unstop, Devfolio, Devpost, Hack2Skill, MLH, and HackerEarth. The three other sources present in the former Go aggregator—ReSkilll, WhereUElevate, and Devnovate—are not covered by this Python implementation. The portal selector and API allowlist reflect the six-source coverage; do not describe the scraper as covering nine sources.
+The scraper queries seven public sources. Unstop, Devfolio, Devpost, Hack2Skill, MLH, and Devnovate use the scrapers in `engine/`, mapped to portal fields by `engine_adapter.py`. HackerEarth still uses `all_platforms_report.py`. ReSkilll and WhereUElevate are not covered. Events whose end date (or, without one, registration deadline) has passed are dropped. The API-mapping notes below about `_normalize_event` apply to HackerEarth only; the standalone report still uses the older scraper for its own six sources.
 
 ## Runtime API
 

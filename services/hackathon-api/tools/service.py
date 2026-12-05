@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -11,6 +12,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Query
 
 import all_platforms_report as scraper
+import engine_adapter
 
 app = FastAPI(title="KAHE Python Hackathon Scraper", docs_url=None, redoc_url=None)
 SOURCE_NAMES = {
@@ -20,12 +22,15 @@ SOURCE_NAMES = {
     "hack2skill": "Hack2Skill",
     "mlh": "MLH",
     "hackerearth": "HackerEarth",
+    "devnovate": "Devnovate",
 }
 VALID_PLATFORMS = set(SOURCE_NAMES)
 CACHE_TTL_SECONDS = max(30, int(os.getenv("HACKATHON_CACHE_TTL_SECONDS", "900")))
 # Keep the synchronous API within the portal proxy's request timeout.
 scraper.TIMEOUT = max(1, float(os.getenv("HACKATHON_SOURCE_TIMEOUT_SECONDS", "3")))
 scraper.MAX_PAGES = max(1, int(os.getenv("HACKATHON_MAX_PAGES", "2")))
+# Stay below the portal proxy's 55-second timeout.
+FETCH_DEADLINE_SECONDS = 45
 _money = re.compile(r"^\s*(?:(?:₹)|(?:INR\s*)|(?:Rs\.?\s*))?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:(?:₹)|(?:INR)|(?:Rs\.?))?\s*$", re.IGNORECASE)
 _cache_lock = threading.Lock()
 _cache = None
@@ -292,25 +297,89 @@ def _normalize_event(raw: dict) -> dict:
     }
 
 
-def _source_reports(generated_at: str) -> list[dict]:
-    reports = []
-    for key, name in SOURCE_NAMES.items():
-        info = scraper.SOURCE_STATUS.get(name, {"count": 0, "message": "No result recorded"})
-        message = str(info.get("message", ""))
-        count = int(info.get("count", 0))
-        failed = message.lower().startswith("failed:")
+def _engine_event(platform: str, fields: dict) -> dict:
+    title = _text(fields.get("title")) or "Untitled hackathon"
+    event_url = _http_url(fields.get("event_url"))
+    external_id = _text(fields.get("external_id"))
+    start = _date(fields.get("event_start_date"))
+    end = _date(fields.get("event_end_date"))
+    deadline = _date(fields.get("registration_end"))
+    return {
+        "id": _event_id(platform, event_url, external_id, title),
+        "title": title,
+        "platform": platform,
+        "external_id": external_id,
+        "mode": fields.get("mode") or "",
+        "location": fields.get("location"),
+        "start_date": start,
+        "end_date": end,
+        "event_start_date": start,
+        "event_end_date": end,
+        "registration_start": _date(fields.get("registration_start")),
+        "registration_end": deadline,
+        "registration_deadline": deadline,
+        "url": event_url or "",
+        "event_url": event_url,
+        "registration_url": _http_url(fields.get("registration_url")),
+        "organizer": fields.get("organizer"),
+        "team_size": fields.get("team_size"),
+        "eligibility": fields.get("eligibility"),
+        "prize_pool_text": fields.get("prize"),
+        "description_text": fields.get("description"),
+        "tags": fields.get("tags") or [],
+    }
+
+
+def _is_current(event: dict) -> bool:
+    """Drop events whose end date (or, without one, registration deadline) has passed."""
+    last_day = event.get("end_date") or event.get("registration_deadline")
+    return not last_day or last_day[:10] >= date.today().isoformat()
+
+
+def _fetch_hackerearth() -> list[dict]:
+    # No replacement engine was supplied for HackerEarth.
+    scraper.ALL_EVENTS.clear()
+    scraper.SOURCE_STATUS.clear()
+    scraper.scrape_hackerearth()
+    message = scraper.SOURCE_STATUS.get("HackerEarth", {}).get("message", "")
+    if message.lower().startswith("failed:"):
+        raise RuntimeError(message[7:].strip())
+    return [_normalize_event(raw) for raw in scraper.remove_duplicates()]
+
+
+def _fetch_platform(platform: str) -> list[dict]:
+    if platform == "hackerearth":
+        return _fetch_hackerearth()
+    return [_engine_event(platform, fields) for fields in engine_adapter.FETCHERS[platform]()]
+
+
+def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
+    pool = ThreadPoolExecutor(max_workers=len(SOURCE_NAMES))
+    futures = {key: pool.submit(_fetch_platform, key) for key in SOURCE_NAMES}
+    wait(futures.values(), timeout=FETCH_DEADLINE_SECONDS)
+    pool.shutdown(wait=False, cancel_futures=True)
+    events, reports = [], []
+    for platform, future in futures.items():
+        found, error = [], None
+        if not future.done():
+            error = "Timed out"
+        elif future.exception() is not None:
+            error = str(future.exception())
+        else:
+            found = [event for event in future.result() if _is_current(event)]
+        events.extend(found)
         reports.append({
-            "platform": key,
-            "status": "failed" if failed else "success" if count else "empty",
-            "events_discovered": count,
+            "platform": platform,
+            "status": "failed" if error else "success" if found else "empty",
+            "events_discovered": len(found),
             "events_enriched": 0,
             "failed_extractions": 0,
-            "error_message": message[7:].strip() if failed else None,
+            "error_message": error,
             "duration_ms": 0,
-            "last_successful_sync": None if failed else generated_at,
-            "message": message,
+            "last_successful_sync": None if error else generated_at,
+            "message": f"Failed: {error}" if error else "Success",
         })
-    return reports
+    return events, reports
 
 
 def _get_snapshot(force: bool = False) -> dict:
@@ -320,8 +389,8 @@ def _get_snapshot(force: bool = False) -> dict:
     with _cache_lock:
         if not force and _cache is not None and time.monotonic() - _cache_created < CACHE_TTL_SECONDS:
             return _cache
-        events = [_normalize_event(event) for event in scraper.scrape_all()]
         generated_at = _now()
+        events, reports = _scrape_all(generated_at)
         counts = {key: 0 for key in SOURCE_NAMES}
         for event in events:
             counts[event["platform"]] = counts.get(event["platform"], 0) + 1
@@ -331,7 +400,7 @@ def _get_snapshot(force: bool = False) -> dict:
             "data": events,
             "platform_counts": counts,
             "generated_at": generated_at,
-            "sources": _source_reports(generated_at),
+            "sources": reports,
         }
         _cache_created = time.monotonic()
         return _cache
