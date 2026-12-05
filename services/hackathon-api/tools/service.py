@@ -508,6 +508,7 @@ def _iter_platform(platform: str):
 
 def _stream_discovery_events():
     """Emit each discovered event immediately while all source workers continue."""
+    global _cache, _cache_created
     updates = queue.Queue()
     generated_at = _now()
     workers = len(SOURCE_NAMES)
@@ -545,7 +546,6 @@ def _stream_discovery_events():
                     merged[event_id] = {**merged.get(event_id, {}), **event}
                 events = list(merged.values())
                 counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
-                global _cache, _cache_created
                 _cache = {
                     "status": "success", "count": len(events), "data": events,
                     "platform_counts": counts, "generated_at": generated_at,
