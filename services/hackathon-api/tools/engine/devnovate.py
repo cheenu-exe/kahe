@@ -1,5 +1,6 @@
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -11,8 +12,14 @@ import requests
 API_URL = "https://devnovate.co/api/v1/events"
 BASE_URL = "https://devnovate.co"
 
-OUTPUT_DIR = Path("output")
-OUTPUT_DIR.mkdir(exist_ok=True)
+# Vercel's deployment filesystem is read-only. Use /tmp there, while
+# preserving the local "output" directory for normal development.
+OUTPUT_DIR = Path(
+    os.getenv(
+        "SCRAPER_OUTPUT_DIR",
+        "/tmp/kahe-scraper-output" if os.getenv("VERCEL") else "output",
+    )
+)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0",
@@ -312,6 +319,9 @@ class DevnovateScraper:
         print("[*] Fetching Devnovate API...")
 
         raw_events = self.fetch_events()
+
+        # Create the output directory only when saving results, never at import.
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
         print(f"[+] API returned {len(raw_events)} records")
 
