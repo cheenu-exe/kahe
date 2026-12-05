@@ -17,6 +17,39 @@ export function clearDiscoveryCache() {
   discoveryCache = null;
   discoveryInFlight = null;
 }
+
+async function getDiscoverySnapshot(forceRefresh = false): Promise<DiscoveryCache> {
+  if (!forceRefresh && discoveryCache) return discoveryCache;
+  if (!discoveryInFlight) {
+    discoveryInFlight = (async () => {
+      const eventsUrl = forceRefresh ? '/api/discovery/hackathons?refresh=true' : '/api/discovery/hackathons';
+      const [eventsResponse, healthResponse] = await Promise.all([
+        fetch(eventsUrl, { credentials: 'same-origin' }),
+        fetch('/api/discovery/status', { credentials: 'same-origin' }),
+      ]);
+      const health = healthResponse.ok ? await healthResponse.json() : { connected: false };
+      if (!eventsResponse.ok) {
+        const problem = await eventsResponse.json().catch(() => ({}));
+        throw new Error(problem.detail || `Could not load events (HTTP ${eventsResponse.status}).`);
+      }
+      const result = await eventsResponse.json() as DiscoveryResponse;
+      if (!Array.isArray(result.data)) throw new Error('The scraper response did not contain an event list.');
+      return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected) };
+    })().then(snapshot => {
+      discoveryCache = snapshot;
+      return snapshot;
+    }).finally(() => {
+      discoveryInFlight = null;
+    });
+  }
+  return discoveryInFlight;
+}
+
+/** Start the first discovery fetch as soon as an authenticated session is ready. */
+export async function prefetchDiscovery() {
+  if (discoveryCache) return;
+  try { await getDiscoverySnapshot(true); } catch { /* DiscoveryPage displays the actionable error and retry control. */ }
+}
 function formatDate(value?: string | null) { if (!value) return 'Date not listed'; const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Date not listed' : new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function eventStatus(event: Hackathon) { const close = event.registration_end || event.end_date; if (!close) return 'Dates not listed'; const date = new Date(close); return Number.isNaN(date.getTime()) ? 'Dates not listed' : (date.getTime() < Date.now() ? 'Registration closed' : 'Registration open'); }
 function normalizedMode(mode: string) { const value = mode.toLowerCase(); if (value.includes('online')) return 'Online'; if (value.includes('hybrid')) return 'Hybrid'; if (value.includes('offline') || value.includes('on-campus') || value.includes('in-person')) return 'On-campus'; return mode ? mode.charAt(0).toUpperCase() + mode.slice(1) : 'Mode not listed'; }
@@ -37,39 +70,14 @@ export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDe
 export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) => void }) {
   const [events, setEvents] = useState<Hackathon[]>(() => discoveryCache?.events ?? []); const [platformCounts, setPlatformCounts] = useState<Record<string, number>>(() => discoveryCache?.platformCounts ?? {}); const [generatedAt, setGeneratedAt] = useState<string | null>(() => discoveryCache?.generatedAt ?? null); const [connected, setConnected] = useState<boolean | null>(() => discoveryCache?.connected ?? null); const [loading, setLoading] = useState(() => discoveryCache === null); const [error, setError] = useState(''); const [search, setSearch] = useState(''); const [platform, setPlatform] = useState('All platforms'); const [mode, setMode] = useState('All modes'); const [districtFilter, setDistrictFilter] = useState(ALL_DISTRICTS);
   const load = useCallback(async (forceRefresh = false) => {
-    // Returning from an event detail route should reuse this session's snapshot.
-    if (!forceRefresh && discoveryCache) {
-      setEvents(discoveryCache.events); setPlatformCounts(discoveryCache.platformCounts);
-      setGeneratedAt(discoveryCache.generatedAt); setConnected(discoveryCache.connected);
-      setError(''); setLoading(false); return;
-    }
     setLoading(true); setError('');
     try {
-      if (!discoveryInFlight) {
-        discoveryInFlight = (async () => {
-          const eventsUrl = forceRefresh ? '/api/discovery/hackathons?refresh=true' : '/api/discovery/hackathons';
-          const [eventsResponse, healthResponse] = await Promise.all([
-            fetch(eventsUrl, { credentials: 'same-origin' }),
-            fetch('/api/discovery/status', { credentials: 'same-origin' }),
-          ]);
-          const health = healthResponse.ok ? await healthResponse.json() : { connected: false };
-          if (!eventsResponse.ok) {
-            const problem = await eventsResponse.json().catch(() => ({}));
-            throw new Error(problem.detail || `Could not load events (HTTP ${eventsResponse.status}).`);
-          }
-          const result = await eventsResponse.json() as DiscoveryResponse;
-          if (!Array.isArray(result.data)) throw new Error('The scraper response did not contain an event list.');
-          return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected) };
-        })();
-      }
-      const snapshot = await discoveryInFlight;
-      discoveryCache = snapshot;
+      const snapshot = await getDiscoverySnapshot(forceRefresh);
       setEvents(snapshot.events); setPlatformCounts(snapshot.platformCounts);
       setGeneratedAt(snapshot.generatedAt); setConnected(snapshot.connected);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load hackathons right now.');
     } finally {
-      discoveryInFlight = null;
       setLoading(false);
     }
   }, []);
