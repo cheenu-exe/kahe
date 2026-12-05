@@ -4,7 +4,7 @@ import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, typ
 import './discovery.css';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
-type Hackathon = { banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
+type Hackathon = { source_platforms?: string[]; source_ids?: string[]; source_links?: {platform:string;url:string}[]; poster_urls?: string[]; banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
 const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill', 'Devnovate'];
 const ALL_DISTRICTS_LABEL = 'All districts';
 // Keep discovery controls while navigating between the list and event details.
@@ -14,13 +14,59 @@ let discoveryFilters: DiscoveryFilters = { search: '', platform: 'All platforms'
 type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean; loading: boolean; stale: boolean };
 const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v2';
 const LEGACY_DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
+// Keep source IDs intact for detail lookup and future participation reconciliation.
+export function normalizedEventName(title:string) {
+  return (title || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+}
+function sourcePlatforms(event:Hackathon) {return event.source_platforms?.length?event.source_platforms:[event.platform];}
+function eventDay(value?:string|null) {return value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null;}
+function compatibleEvents(a:Hackathon,b:Hackathon) {
+  // Preserve distinct editions when known dates conflict.
+  for(const key of ['start_date','end_date'] as const) {
+    const x=eventDay(a[key]),y=eventDay(b[key]);if(x&&y&&x!==y)return false;
+  }
+  return true;
+}
+export function deduplicateEvents(events:Hackathon[]):Hackathon[] {
+  const groups=new Map<string,Hackathon[][]>();
+  for(const event of events) {
+    const name=normalizedEventName(event.title);
+    const key=name||event.id;
+    const buckets=groups.get(key)||[];
+    const bucket=buckets.find(rows=>rows.every(row=>compatibleEvents(row,event)));
+    if(bucket)bucket.push(event);else buckets.push([event]);
+    groups.set(key,buckets);
+  }
+  return [...groups.values()].flatMap(buckets=>buckets.map(rows=>{
+    // Deterministic primary ID, independent of scraper arrival order.
+    const ordered=[...rows].sort((a,b)=>a.id.localeCompare(b.id));
+    const primary=ordered[0];
+    const result={...primary};
+    for(const row of ordered) {
+      for(const [key,value] of Object.entries(row)) {
+        if(['id','platform','source_platforms','source_ids','source_links','poster_urls'].includes(key))continue;
+        const old=(result as Record<string,unknown>)[key];
+        if((old===null||old===undefined||old===''||(Array.isArray(old)&&!old.length))&&value!==null&&value!==undefined&&value!=='') (result as Record<string,unknown>)[key]=value;
+      }
+    }
+    result.source_platforms=[...new Set(ordered.flatMap(sourcePlatforms))];
+    result.source_ids=[...new Set(ordered.flatMap(row=>[row.id,...(row.source_ids||[])]))];
+    result.source_links=[...new Map(ordered.flatMap(row=>row.source_links?.length?row.source_links:[{platform:row.platform,url:row.registration_url||row.url}]).filter(link=>safeEventUrl(link.url)).map(link=>[link.platform+'|'+link.url,link])).values()];
+    result.poster_urls=[...new Set(ordered.flatMap(row=>[row.poster_url,row.banner_url,...(row.poster_urls||[])]).filter((url):url is string=>Boolean(url)))];
+    return result;
+  }));
+}
+function uniquePlatformCounts(events:Hackathon[]) {return Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>sourcePlatforms(e).some(p=>p.toLowerCase()===name.toLowerCase())).length]));}
+
 function readStoredDiscoveryCache(): DiscoveryCache | null {
   try {
     if (typeof window === 'undefined') return null;
     const raw = window.localStorage.getItem(DISCOVERY_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DiscoveryCache;
-    return Array.isArray(parsed.events) ? { ...parsed, loading: false } : null;
+    if(!Array.isArray(parsed.events))return null;
+    const events=deduplicateEvents(parsed.events);
+    return {...parsed,events,platformCounts:uniquePlatformCounts(events),loading:false};
   } catch { return null; }
 }
 function persistDiscoveryCache(snapshot: DiscoveryCache | null) {
@@ -63,8 +109,8 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
       const merged = new Map((discoveryCache?.events ?? []).map(event => [event.id,event]));
       for (const [id,event] of byId) merged.set(id,{...merged.get(id),...event});
       if (!merged.size) return;
-      const events = [...merged.values()];
-      liveDiscoverySnapshot = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt:discoveryCache?.generatedAt || new Date().toISOString(),connected:true,loading:true,stale:false};
+      const events = deduplicateEvents([...merged.values()]);
+      liveDiscoverySnapshot = {events, platformCounts:uniquePlatformCounts(events),generatedAt:discoveryCache?.generatedAt || new Date().toISOString(),connected:true,loading:true,stale:false};
       window.dispatchEvent(new Event('discovery-live-update'));
     };
     try {
@@ -88,11 +134,11 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
     if (version !== discoveryCacheVersion) throw new Error('Session changed.');
     // Preserve previous entries for failed sources only.
     for (const event of discoveryCache?.events || []) {
-      if (failed.has(event.platform.toLowerCase()) && !byId.has(event.id)) byId.set(event.id,event);
+      if (sourcePlatforms(event).every(p=>failed.has(p.toLowerCase())) && !byId.has(event.id)) byId.set(event.id,event);
     }
     if (failed.size && !byId.size) throw new Error('No reliable refreshed events received. Previous results retained.');
-    const events = [...byId.values()];
-    const snapshot: DiscoveryCache = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt,connected:true,loading:false,stale:failed.size>0};
+    const events = deduplicateEvents([...byId.values()]);
+    const snapshot: DiscoveryCache = {events, platformCounts:uniquePlatformCounts(events),generatedAt,connected:true,loading:false,stale:failed.size>0};
     discoveryCache=snapshot; liveDiscoverySnapshot=null; persistDiscoveryCache(snapshot);
     window.dispatchEvent(new Event('discovery-snapshot-updated'));
     return snapshot;
@@ -110,7 +156,7 @@ export async function prefetchDiscovery() {
 }
 
 export function getCachedHackathonDetails(id: string) {
-  const event = discoveryCache?.events.find(item => item.id === id);
+  const event = discoveryCache?.events.find(item => item.id === id || item.source_ids?.includes(id));
   if (!event) return null;
   return {
     ...event,
@@ -128,7 +174,7 @@ export function safeEventUrl(value?: string | null) { try { const url = new URL(
 function shortDate(value?: string | null) { const date = new Date(value || ''); return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function duration(event: Hackathon) { const start = shortDate(event.start_date); const end = shortDate(event.end_date); if (start && end) return start === end ? start : `${start} – ${end}`; return start ? `Starts ${start}` : end ? `Ends ${end}` : 'Dates not listed'; }
 function posterCandidates(event: Hackathon): string[] {
-  return [...new Set([safeEventUrl(event.poster_url),safeEventUrl(event.banner_url)].filter((url): url is string => Boolean(url && url.startsWith('https:'))))];
+  return [...new Set([safeEventUrl(event.poster_url),safeEventUrl(event.banner_url),...(event.poster_urls||[]).map(safeEventUrl)].filter((url): url is string => Boolean(url && url.startsWith('https:'))))];
 }
 export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: { event: Hackathon; onViewDetails: (id: string) => void; failedUrls?: ReadonlySet<string>; onPosterError?: (url:string)=>void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
@@ -142,10 +188,10 @@ export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: {
     else setLocalFailures(old=>new Set([...old,url]));
   };
   return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <div className="event-poster">{candidates.length ? "Source image could not load" : "Source poster unavailable"}</div>}
-    <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
+    <div className="event-card-top"><span className="platform-label">{sourcePlatforms(event).join(' · ') || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>
-    <div className="event-actions"><button className="button-secondary" onClick={() => event.id && onViewDetails(event.id)} disabled={!event.id}>View details</button>{eventUrl ? <a className="button-primary" href={eventUrl} target="_blank" rel="noopener noreferrer">Register <ArrowUpRight size={15}/></a> : <span className="event-link-disabled">Registration link unavailable</span>}</div>
+    {(event.source_links?.length||0)>1&&<div className="event-tags">{event.source_links?.map(link=><a key={link.platform+link.url} href={safeEventUrl(link.url)||undefined} target="_blank" rel="noopener noreferrer">{link.platform}</a>)}</div>}<div className="event-actions"><button className="button-secondary" onClick={() => event.id && onViewDetails(event.id)} disabled={!event.id}>View details</button>{eventUrl ? <a className="button-primary" href={eventUrl} target="_blank" rel="noopener noreferrer">Register <ArrowUpRight size={15}/></a> : <span className="event-link-disabled">Registration link unavailable</span>}</div>
   </article>;
 }
 export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) => void }) {
@@ -178,7 +224,7 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     return ()=>{window.removeEventListener('refresh-discovery',refresh);window.removeEventListener('discovery-snapshot-updated',updated);};
   },[load,applySnapshot]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
-  const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${event.platform} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && event.platform.toLowerCase() !== platform.toLowerCase()) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
+  const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${sourcePlatforms(event).join(' ')} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && !sourcePlatforms(event).some(p=>p.toLowerCase()===platform.toLowerCase())) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
   // Stable partition after filters, before pagination. Never drop events or alter totals.
   const ordered = useMemo(()=>{
     const withPoster: Hackathon[] = [], withoutPoster: Hackathon[] = [];
@@ -199,5 +245,5 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     {!error && !loading && events.length === 0 && <section className="panel discovery-empty"><CalendarDays size={23}/><strong>The scraper returned no upcoming events</strong><span>The service is responding, but its current source fetches did not produce active event listings. Try refreshing later.</span>{countsLabel && <small>Source counts: {countsLabel}</small>}</section>}
     {!error && events.length > 0 && !loading && filtered.length === 0 && <section className="panel discovery-empty"><Search size={22}/><strong>No events match these filters</strong><span>Change or clear the search and filters to see more results.</span><button className="button-secondary" onClick={clearFilters}>Clear filters</button></section>}
     {pageEvents.length > 0 && <><div className={"event-grid "+(layout==="list"?"list-view":"")}>{pageEvents.map((event, index) => <EventCard key={event.id || event.url || `${event.title}-${(currentPage - 1) * EVENTS_PER_PAGE + index}`} event={event} onViewDetails={onViewDetails} failedUrls={failedUrls} onPosterError={markPosterFailed}/>)}</div>{pageCount > 1 && <nav className="discovery-pagination" aria-label="Hackathon result pages"><button className="button-secondary" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button><span>Page {currentPage} of {pageCount}</span><button className="button-secondary" onClick={() => goToPage(currentPage + 1)} disabled={currentPage === pageCount}>Next</button></nav>}</>}
-    {events.length > 0 && !loading && <div className="discovery-footer"><span>Returned result counts: {countsLabel || 'not reported'}</span><span>·</span><span>The upstream does not expose per-platform fetch errors; a zero count may mean no matching listings or a source fetch that yielded no results.</span><span>·</span><span>Verify listing details at the event page.</span></div>}</div>;
+    {events.length > 0 && !loading && <div className="discovery-footer"><span>Platform coverage (events can appear on multiple sources): {countsLabel || 'not reported'}</span><span>·</span><span>The upstream does not expose per-platform fetch errors; a zero count may mean no matching listings or a source fetch that yielded no results.</span><span>·</span><span>Verify listing details at the event page.</span></div>}</div>;
 }
