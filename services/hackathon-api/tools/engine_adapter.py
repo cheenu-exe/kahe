@@ -200,6 +200,41 @@ def map_devnovate(event):
     }
 
 
+
+def iter_unstop_events():
+    """Yield Unstop records page-by-page instead of waiting for all pages."""
+    session = unstop.requests.Session()
+    session.headers.update(unstop.HEADERS)
+    seen = set()
+    try:
+        for page in range(1, UNSTOP_MAX_PAGES + 1):
+            response = session.get(
+                unstop.API_URL,
+                params={"opportunity": "hackathons", "per_page": unstop.PAGE_SIZE, "oppstatus": "open", "page": page},
+                timeout=unstop.TIMEOUT,
+            )
+            response.raise_for_status()
+            items = unstop.find_event_list(response.json())
+            if not items:
+                break
+            added = 0
+            for item in items:
+                normalized = unstop.normalize_event(item)
+                if not normalized:
+                    continue
+                identity = normalized.get("source_id") or normalized.get("event_url") or normalized.get("event_name", "").lower()
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                yield map_unstop(normalized)
+                added += 1
+            if len(items) < unstop.PAGE_SIZE or added == 0:
+                break
+            time.sleep(unstop.REQUEST_DELAY)
+    finally:
+        session.close()
+
+
 def _fetch_unstop():
     return [map_unstop(e) for e in unstop.scrape(max_pages=UNSTOP_MAX_PAGES)]
 
