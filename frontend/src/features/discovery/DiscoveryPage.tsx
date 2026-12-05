@@ -16,20 +16,28 @@ const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v2';
 const LEGACY_DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
 // Keep source IDs intact for detail lookup and future participation reconciliation.
 export function normalizedEventName(title:string) {
-  return (title || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+  return (title || '').normalize('NFKC').toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
 }
 function sourcePlatforms(event:Hackathon) {return event.source_platforms?.length?event.source_platforms:[event.platform];}
-function eventDay(value?:string|null) {return value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null;}
+function eventDay(value?:string|null) {
+  if(!value)return null;
+  // Match the date actually displayed in the portal (Indian timezone), not the raw UTC prefix.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(value+'T00:00:00+05:30') : new Date(value);
+  if(!Number.isFinite(date.getTime()))return null;
+  return Math.floor((date.getTime()+19800000)/86400000);
+}
 function compatibleEvents(a:Hackathon,b:Hackathon) {
-  // Preserve distinct editions when known dates conflict.
-  for(const key of ['start_date','end_date'] as const) {
-    const x=eventDay(a[key]),y=eventDay(b[key]);if(x&&y&&x!==y)return false;
-  }
+  if(a.id===b.id || a.source_ids?.includes(b.id) || b.source_ids?.includes(a.id))return true;
+  const as=eventDay(a.start_date),bs=eventDay(b.start_date),ae=eventDay(a.end_date),be=eventDay(b.end_date);
+  // Different providers sometimes report midnight UTC, local midnight or the last day only.
+  // A one-day tolerance avoids splitting the same edition; clearly distinct editions stay separate.
+  if(as!==null&&bs!==null&&Math.abs(as-bs)>1)return false;
+  if(ae!==null&&be!==null&&Math.abs(ae-be)>1)return false;
   return true;
 }
 export function deduplicateEvents(events:Hackathon[]):Hackathon[] {
   const groups=new Map<string,Hackathon[][]>();
-  for(const event of events) {
+  for(const event of [...events].sort((a,b)=>a.id.localeCompare(b.id))) {
     const name=normalizedEventName(event.title);
     const key=name||event.id;
     const buckets=groups.get(key)||[];
