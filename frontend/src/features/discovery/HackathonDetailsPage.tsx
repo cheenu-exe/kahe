@@ -37,7 +37,8 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   const start = format(parseDate(event.event_start_date)); const end = format(parseDate(event.event_end_date));
   const eventDates = start && end ? (start === end ? start : `${start} – ${end}`) : start ? `Starts ${start}` : end ? `Ends ${end}` : null;
   const opens = format(parseDate(event.registration_start)); const closes = format(parseDate(event.registration_deadline));
-  const mode = MODES[event.mode || ''] || null;
+  const mode = MODES[(event.mode || '').toLowerCase()] || null;
+  const showLocation = mode !== 'Online';
   const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', event.prize_pool_text]] as const).filter(([, value]) => !value).map(([label]) => label);
   return <>
     <header className="panel detail-hero">
@@ -50,7 +51,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
     <div className="detail-cards">
-      <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ['Location', event.location || (mode === 'Online' ? 'Online' : 'Location to be announced')], ['Mode', mode]]}/>
+      <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ...(showLocation ? [['Location', event.location || 'Location to be announced'] as [string, string | null | undefined]] : []), ['Mode', mode]]}/>
       <Card title="Who can join" rows={[['Team size', event.team_size], ['Eligibility', event.eligibility], ['Organizer', event.organizer]]}/>
       <Card title="Registration" rows={[['Opens', opens], ['Closes', closes]]}/>
       <Card title="Prize pool" rows={[['Total', event.prize_pool_text]]}/>
@@ -61,14 +62,16 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   </>;
 }
 
-export function HackathonDetailsPage({ id, onBack }: { id: string; onBack: () => void }) {
-  const [event, setEvent] = useState<HackathonDetail | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [notFound, setNotFound] = useState(false);
-  useEffect(() => { const controller = new AbortController(); setLoading(true); setError(''); setEvent(null); setNotFound(false);
+export function HackathonDetailsPage({ id, onBack, initialEvent }: { id: string; onBack: () => void; initialEvent?: HackathonDetail | null }) {
+  const [event, setEvent] = useState<HackathonDetail | null>(() => initialEvent ?? null); const [loading, setLoading] = useState(() => !initialEvent); const [error, setError] = useState(''); const [notFound, setNotFound] = useState(false);
+  useEffect(() => { const controller = new AbortController(); setError(''); setNotFound(false);
+    if (initialEvent) { setEvent(initialEvent); setLoading(false); return () => controller.abort(); }
+    setLoading(true); setEvent(null);
     fetch(`/api/discovery/hackathons/${encodeURIComponent(id)}`, { credentials: 'same-origin', signal: controller.signal })
       .then(async response => { if (response.status === 404) { setNotFound(true); return null; } if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || `Could not load event (HTTP ${response.status}).`); } return response.json(); })
       .then(data => { if (data) setEvent(data.event ?? data.data ?? data); }).catch(cause => { if (cause.name !== 'AbortError') setError(cause instanceof Error ? cause.message : 'Unable to load event details.'); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [id]);
+  }, [id, initialEvent]);
   if (loading) return <div className="panel detail-state" role="status">Loading event details…</div>;
   if (notFound) return <div className="panel detail-state"><h2>Event not found</h2><p>This event may have been removed or its link may be incorrect.</p><button className="button-secondary" onClick={onBack}>Back to discovery</button></div>;
   if (error || !event) return <div className="panel detail-state" role="alert"><h2>Event details unavailable</h2><p>{error || 'The event response was empty.'}</p><button className="button-secondary" onClick={onBack}>Back to discovery</button></div>;
