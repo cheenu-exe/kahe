@@ -123,11 +123,11 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-        const frames = buffer.split('\\n\\n');
+        const frames = buffer.split('\n\n');
         buffer = frames.pop() || '';
         for (const frame of frames) {
           const eventName = frame.match(/^event: (.+)$/m)?.[1];
-          const dataLine = frame.split('\\n').find(line => line.startsWith('data: '));
+          const dataLine = frame.split('\n').find(line => line.startsWith('data: '));
           if (!dataLine) continue;
           const payload = JSON.parse(dataLine.slice(6));
           if (eventName === 'hackathon' && payload?.id) {
