@@ -13,7 +13,22 @@ type DiscoveryFilters = { search: string; platform: string; mode: string; distri
 const EVENTS_PER_PAGE = 12;
 let discoveryFilters: DiscoveryFilters = { search: '', platform: 'All platforms', mode: 'All modes', districtFilter: ALL_DISTRICTS, page: 1 };
 type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean; loading: boolean; stale: boolean };
-let discoveryCache: DiscoveryCache | null = null;
+const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
+function readStoredDiscoveryCache(): DiscoveryCache | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(DISCOVERY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DiscoveryCache;
+    return Array.isArray(parsed.events) ? { ...parsed, loading: false } : null;
+  } catch { return null; }
+}
+function persistDiscoveryCache(snapshot: DiscoveryCache | null) {
+  try {
+    if (typeof window !== 'undefined' && snapshot) window.localStorage.setItem(DISCOVERY_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch { /* Storage may be unavailable or full; in-memory discovery still works. */ }
+}
+let discoveryCache: DiscoveryCache | null = readStoredDiscoveryCache();
 let discoveryInFlight: Promise<DiscoveryCache> | null = null;
 let discoveryCacheVersion = 0;
 
@@ -22,6 +37,7 @@ export function clearDiscoveryCache() {
   discoveryCacheVersion += 1;
   discoveryCache = null;
   discoveryInFlight = null;
+  try { if (typeof window !== 'undefined') window.localStorage.removeItem(DISCOVERY_STORAGE_KEY); } catch { /* Ignore unavailable storage. */ }
 }
 
 async function getDiscoverySnapshot(forceRefresh = false, bypassCache = false): Promise<DiscoveryCache> {
@@ -43,7 +59,7 @@ async function getDiscoverySnapshot(forceRefresh = false, bypassCache = false): 
       if (!Array.isArray(result.data)) throw new Error('The scraper response did not contain an event list.');
       return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected), loading: Boolean(result.loading), stale: Boolean(result.stale) };
     })().then(snapshot => {
-      if (requestVersion === discoveryCacheVersion && !snapshot.loading) discoveryCache = snapshot;
+      if (requestVersion === discoveryCacheVersion && !snapshot.loading) { discoveryCache = snapshot; persistDiscoveryCache(snapshot); }
       return snapshot;
     }).finally(() => {
       if (requestVersion === discoveryCacheVersion) discoveryInFlight = null;
@@ -116,6 +132,7 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
         const next = [...byId.values()];
         setEvents(next);
         discoveryCache = { events: next, platformCounts: Object.fromEntries(platforms.map(name => [name.toLowerCase(), next.filter(event => event.platform.toLowerCase() === name.toLowerCase()).length])), generatedAt: new Date().toISOString(), connected: true, loading: true, stale: false };
+        persistDiscoveryCache(discoveryCache);
         setPlatformCounts(discoveryCache.platformCounts);
       };
       let complete = false;
@@ -142,6 +159,7 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
       const finalEvents = [...byId.values()];
       const finalCounts = Object.fromEntries(platforms.map(name => [name.toLowerCase(), finalEvents.filter(event => event.platform.toLowerCase() === name.toLowerCase()).length]));
       discoveryCache = { events: finalEvents, platformCounts: finalCounts, generatedAt: new Date().toISOString(), connected: true, loading: false, stale: false };
+      persistDiscoveryCache(discoveryCache);
       setEvents(finalEvents); setPlatformCounts(finalCounts); setGeneratedAt(discoveryCache.generatedAt);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load hackathons right now.');
@@ -150,12 +168,26 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     }
   }, []);
   useEffect(() => {
-    // A full browser reload starts a new JS session and fetches a fresh snapshot.
-    // Client-side navigation back from event details keeps the existing snapshot.
-    if (!discoveryCache || discoveryCache.loading) void load(true);
+    // Paint the last successful snapshot from local storage immediately, then refresh
+    // in the background when it is older than one minute.
+    if (discoveryCache) {
+      setEvents(discoveryCache.events);
+      setPlatformCounts(discoveryCache.platformCounts);
+      setGeneratedAt(discoveryCache.generatedAt);
+      setConnected(discoveryCache.connected);
+      setLoading(false);
+    }
+    const snapshotAge = discoveryCache?.generatedAt ? Date.now() - new Date(discoveryCache.generatedAt).getTime() : Infinity;
+    if (!discoveryCache || !Number.isFinite(snapshotAge) || snapshotAge >= 60_000) void load(true);
     const refresh = () => { void load(true); };
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true);
+    }, 60_000);
     window.addEventListener('refresh-discovery', refresh);
-    return () => window.removeEventListener('refresh-discovery', refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('refresh-discovery', refresh);
+    };
   }, [load]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
   const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${event.platform} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && event.platform.toLowerCase() !== platform.toLowerCase()) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
