@@ -12,7 +12,8 @@ type DiscoveryFilters = { search: string; platform: string; mode: string; distri
 const EVENTS_PER_PAGE = 12;
 let discoveryFilters: DiscoveryFilters = { search: '', platform: 'All platforms', mode: 'All modes', districtFilter: ALL_DISTRICTS, page: 1 };
 type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean; loading: boolean; stale: boolean };
-const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
+const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v2';
+const LEGACY_DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
 function readStoredDiscoveryCache(): DiscoveryCache | null {
   try {
     if (typeof window === 'undefined') return null;
@@ -40,7 +41,7 @@ export function clearDiscoveryCache() {
   discoveryCache = null;
   liveDiscoverySnapshot = null;
   discoveryInFlight = null;
-  try { if (typeof window !== 'undefined') window.localStorage.removeItem(DISCOVERY_STORAGE_KEY); } catch { /* Ignore unavailable storage. */ }
+  try { if (typeof window !== 'undefined') window.localStorage.removeItem(DISCOVERY_STORAGE_KEY); window.localStorage.removeItem(LEGACY_DISCOVERY_STORAGE_KEY); } catch { /* Ignore unavailable storage. */ }
 }
 
 export function getFixedDiscoverySnapshot() { return discoveryCache; }
@@ -131,7 +132,7 @@ export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDe
   const location = locationTag(event) || (mode === 'Online' ? '' : 'Location to be announced');
   const poster = safeEventUrl(event.poster_url) || safeEventUrl(event.banner_url);
   const [failedPoster,setFailedPoster] = useState<string|null>(null);
-  return <article className="panel event-card">{poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">Source poster unavailable</div>}
+  return <article className="panel event-card">{poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
     <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>

@@ -53,7 +53,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">Source poster unavailable</div>}
+    {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
     <div className="detail-cards">
       <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ...(showLocation ? [['Location', event.location || 'Location to be announced'] as [string, string | null | undefined]] : []), ['Mode', mode]]}/>
       <Card title="Who can join" rows={[['Team size', event.team_size], ['Eligibility', event.eligibility], ['Organizer', event.organizer]]}/>

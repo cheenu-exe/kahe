@@ -16,6 +16,12 @@ class PosterTests(unittest.TestCase):
                 fields=mapper(event)
                 self.assertEqual(fields["poster_url"],url)
                 self.assertEqual(_engine_event("test",fields)["poster_url"],url)
+    def test_nested_and_relative_variants(self):
+        self.assertEqual(_poster_url({"original":{"url":"https://cdn.example.org/full.png"}}),"https://cdn.example.org/full.png")
+        self.assertEqual(_poster_url({"150x150":"https://cdn.example.org/small.png","900x600":"https://cdn.example.org/big.png"}),"https://cdn.example.org/big.png")
+        self.assertEqual(_poster_url("/uploads/cover.png",base="https://example.org/event"),"https://example.org/uploads/cover.png")
+        self.assertIsNone(map_unstop({"raw_data":{"organisation":{"logo":"https://example.org/logo.png"}}})["poster_url"])
+
     def test_missing_and_invalid(self):
         self.assertIsNone(map_devfolio({"images":{"logo":"https://example.org/logo.png"}})["poster_url"])
         self.assertIsNone(_poster_url("javascript:alert(1)","data:image/png;base64,abc","https://user:pass@example.org/a"))
