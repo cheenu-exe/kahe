@@ -129,9 +129,9 @@ function duration(event: Hackathon) { const start = shortDate(event.start_date);
 export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDetails: (id: string) => void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
   const location = locationTag(event) || (mode === 'Online' ? '' : 'Location to be announced');
-  const poster = safeEventUrl(event.banner_url || event.poster_url);
-  const [posterFailed,setPosterFailed] = useState(false);
-  return <article className="panel event-card">{poster && !posterFailed ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" onError={()=>setPosterFailed(true)}/> : <div className="event-poster">Source poster unavailable</div>}
+  const poster = safeEventUrl(event.poster_url) || safeEventUrl(event.banner_url);
+  const [failedPoster,setFailedPoster] = useState<string|null>(null);
+  return <article className="panel event-card">{poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">Source poster unavailable</div>}
     <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>

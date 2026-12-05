@@ -6,6 +6,7 @@ import html
 import re
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from engine import devfolio, devnovate, devpost, hack2skill, mlh, unstop
 
@@ -65,6 +66,27 @@ def _money(amount, currency):
     return f"{symbol}{round(amount):,}"
 
 
+def _poster_url(*values):
+    """Accept only explicit event-level remote image references, not organizer logos."""
+    for value in values:
+        if isinstance(value, dict):
+            value = next((value.get(key) for key in ("url", "src", "original", "large") if isinstance(value.get(key), str) and value[key].strip()), None)
+        if not isinstance(value, str):
+            continue
+        value = value.strip()
+        if value.startswith("//"):
+            value = "https:" + value
+        if any(c.isspace() or ord(c) < 32 for c in value):
+            continue
+        try:
+            parsed = urlsplit(value)
+            if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password:
+                return value
+        except ValueError:
+            continue
+    return None
+
+
 def map_unstop(event):
     raw = event.get("raw_data") or {}
     rules = raw.get("regnRequirements") or {}
@@ -75,6 +97,7 @@ def map_unstop(event):
             currency = prize.get("currencyCode") or ("INR" if prize.get("currency") == "fa-rupee" else None)
             cash[currency] = cash.get(currency, 0) + prize["cash"]
     return {
+        "poster_url": _poster_url(raw.get("banner_url"), raw.get("banner"), raw.get("poster_url"), raw.get("poster"), raw.get("image_url"), raw.get("image"), raw.get("cover_image"), raw.get("thumbnail_url")),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),
@@ -99,6 +122,7 @@ def map_devfolio(event):
     pool = event.get("prize_pool") or {}
     online = place.get("is_online")
     return {
+        "poster_url": _poster_url((event.get("images") or {}).get("cover")),
         "external_id": event.get("event_id"),
         "title": event.get("name"),
         "event_url": event.get("url"),
@@ -138,6 +162,7 @@ def map_devpost(event):
     amount = _text((event.get("prizes") or {}).get("amount"))
     amount = re.sub(r"^(\D+?)\s+(?=\d)", r"\1", amount) if amount else None
     return {
+        "poster_url": _poster_url((event.get("images") or {}).get("thumbnail")),
         "external_id": event.get("platform_id"),
         "title": event.get("title"),
         "event_url": event.get("url"),
@@ -155,6 +180,7 @@ def map_hack2skill(event):
     registration = event.get("registration") or {}
     team = event.get("team_size") or {}
     return {
+        "poster_url": _poster_url(event.get("thumbnail")),
         "external_id": event.get("platform_id"),
         "title": event.get("title"),
         "event_url": event.get("url"),
@@ -169,6 +195,7 @@ def map_hack2skill(event):
 def map_mlh(event):
     raw = event.get("raw_data") or {}
     return {
+        "poster_url": _poster_url(event.get("image"), raw.get("bannerUrl"), raw.get("imageUrl"), raw.get("coverImage")),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),
@@ -182,8 +209,10 @@ def map_mlh(event):
 
 
 def map_devnovate(event):
+    raw = event.get("raw_data") or {}
     pool = _text((event.get("prize_pool") or {}).get("display"))
     return {
+        "poster_url": _poster_url(raw.get("bannerUrl"), raw.get("banner"), raw.get("bannerImage"), raw.get("posterUrl"), raw.get("poster"), raw.get("imageUrl"), raw.get("image"), raw.get("coverImage"), raw.get("thumbnail")),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),

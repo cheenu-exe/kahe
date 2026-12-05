@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import './discovery.css';
 
 type HackathonDetail = {
+  poster_url?: string | null; banner_url?: string | null;
   title?: string; platform?: string; mode?: string; location?: string | null;
   event_start_date?: string | null; event_end_date?: string | null;
   registration_start?: string | null; registration_deadline?: string | null;
@@ -29,6 +30,8 @@ function Card({ title, rows }: { title: string; rows: Array<[string, string | nu
 }
 
 export function EventDetails({ event }: { event: HackathonDetail }) {
+  const poster = httpUrl(event.poster_url) || httpUrl(event.banner_url);
+  const [failedPoster,setFailedPoster] = useState<string|null>(null);
   const state = registrationState(event);
   const eventUrl = httpUrl(event.event_url) || httpUrl(event.url);
   const registerUrl = httpUrl(event.registration_url) || eventUrl;
@@ -50,6 +53,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
+    {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">Source poster unavailable</div>}
     <div className="detail-cards">
       <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ...(showLocation ? [['Location', event.location || 'Location to be announced'] as [string, string | null | undefined]] : []), ['Mode', mode]]}/>
       <Card title="Who can join" rows={[['Team size', event.team_size], ['Eligibility', event.eligibility], ['Organizer', event.organizer]]}/>
