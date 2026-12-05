@@ -522,12 +522,15 @@ def _stream_discovery_events():
     def run_source(platform):
         try:
             count = 0
+            poster_count = 0
             for event in _iter_platform(platform):
                 if not _is_current(event):
                     continue
                 updates.put(("event", platform, event))
                 count += 1
-            updates.put(("source_done", platform, {"count": count, "status": "success" if count else "empty"}))
+                poster_count += bool(event.get("poster_url"))
+            print(f"[posters] {platform}: {poster_count}/{count} events have poster URLs", flush=True)
+            updates.put(("source_done", platform, {"count": count, "poster_count": poster_count, "status": "success" if count else "empty"}))
         except Exception as exc:
             updates.put(("source_done", platform, {"count": 0, "status": "failed", "error": str(exc)}))
 

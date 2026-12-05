@@ -6,7 +6,7 @@ import html
 import re
 import time
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urljoin
 
 from engine import devfolio, devnovate, devpost, hack2skill, mlh, unstop
 
@@ -66,25 +66,61 @@ def _money(amount, currency):
     return f"{symbol}{round(amount):,}"
 
 
-def _poster_url(*values):
-    """Accept only explicit event-level remote image references, not organizer logos."""
-    for value in values:
+def _poster_url(*values, base=None):
+    """Read explicit event media fields, including nested variants and relative URLs."""
+    def walk(value, depth=0):
+        if depth > 5:
+            return None
         if isinstance(value, dict):
-            value = next((value.get(key) for key in ("url", "src", "original", "large") if isinstance(value.get(key), str) and value[key].strip()), None)
+            for key in ("original", "full", "large", "desktop", "1200x630", "1000x500", "800x400", "600x300", "url", "src", "secure_url", "path", "imageUrl", "image_url", "image", "urls", "sizes", "variants", "data", "300x200"):
+                if key in value:
+                    result = walk(value[key], depth+1)
+                    if result:
+                        return result
+            # Numeric dimension keys are commonly used for CDN image variants.
+            keys = sorted((key for key in value if re.fullmatch(r"\d+x\d+", str(key))), key=lambda key: int(key.split("x")[0])*int(key.split("x")[1]), reverse=True)
+            for key in keys:
+                result = walk(value[key], depth+1)
+                if result:
+                    return result
+            return None
+        if isinstance(value, list):
+            for item in value[:20]:
+                result = walk(item, depth+1)
+                if result:
+                    return result
+            return None
         if not isinstance(value, str):
-            continue
-        value = value.strip()
+            return None
+        value = html.unescape(value.strip())
+        if not value or any(c.isspace() or ord(c)<32 for c in value):
+            return None
         if value.startswith("//"):
             value = "https:" + value
-        if any(c.isspace() or ord(c) < 32 for c in value):
-            continue
+        elif base and value.startswith(("/", "./", "../")):
+            value = urljoin(base, value)
         try:
             parsed = urlsplit(value)
             if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password:
                 return value
         except ValueError:
-            continue
+            pass
+        return None
+    for value in values:
+        result=walk(value)
+        if result:
+            return result
     return None
+
+
+def _event_poster(raw, base=None):
+    keys = ("poster_url","posterUrl","poster","banner_url","bannerUrl","banner","bannerImage","banner_image","banner_image_url","cover_img","coverImage","cover_image","coverImageUrl","cover_image_url","cover","eventImage","event_image","eventBanner","event_banner","image_url","imageUrl","image","thumbnail_url","thumbnailUrl","thumbnail","featuredImage","featured_image")
+    values=[raw.get(key) for key in keys]
+    for group in ("images","media","assets"):
+        item=raw.get(group)
+        if isinstance(item,dict):
+            values.extend(item.get(key) for key in keys)
+    return _poster_url(*values,base=base)
 
 
 def map_unstop(event):
@@ -97,7 +133,7 @@ def map_unstop(event):
             currency = prize.get("currencyCode") or ("INR" if prize.get("currency") == "fa-rupee" else None)
             cash[currency] = cash.get(currency, 0) + prize["cash"]
     return {
-        "poster_url": _poster_url(raw.get("banner_url"), raw.get("banner"), raw.get("poster_url"), raw.get("poster"), raw.get("image_url"), raw.get("image"), raw.get("cover_image"), raw.get("thumbnail_url")),
+        "poster_url": _event_poster(raw, base="https://unstop.com/"),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),
@@ -122,7 +158,7 @@ def map_devfolio(event):
     pool = event.get("prize_pool") or {}
     online = place.get("is_online")
     return {
-        "poster_url": _poster_url((event.get("images") or {}).get("cover")),
+        "poster_url": _poster_url((event.get("images") or {}).get("cover"), base=event.get("url")),
         "external_id": event.get("event_id"),
         "title": event.get("name"),
         "event_url": event.get("url"),
@@ -162,7 +198,7 @@ def map_devpost(event):
     amount = _text((event.get("prizes") or {}).get("amount"))
     amount = re.sub(r"^(\D+?)\s+(?=\d)", r"\1", amount) if amount else None
     return {
-        "poster_url": _poster_url((event.get("images") or {}).get("thumbnail")),
+        "poster_url": _poster_url((event.get("images") or {}).get("thumbnail"), base=event.get("url")),
         "external_id": event.get("platform_id"),
         "title": event.get("title"),
         "event_url": event.get("url"),
@@ -180,7 +216,7 @@ def map_hack2skill(event):
     registration = event.get("registration") or {}
     team = event.get("team_size") or {}
     return {
-        "poster_url": _poster_url(event.get("thumbnail")),
+        "poster_url": _poster_url(event.get("thumbnail"), base=event.get("url")),
         "external_id": event.get("platform_id"),
         "title": event.get("title"),
         "event_url": event.get("url"),
@@ -195,7 +231,7 @@ def map_hack2skill(event):
 def map_mlh(event):
     raw = event.get("raw_data") or {}
     return {
-        "poster_url": _poster_url(event.get("image"), raw.get("bannerUrl"), raw.get("imageUrl"), raw.get("coverImage")),
+        "poster_url": _poster_url(event.get("image"), _event_poster(raw, base=event.get("event_url")), base=event.get("event_url")),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),
@@ -212,7 +248,7 @@ def map_devnovate(event):
     raw = event.get("raw_data") or {}
     pool = _text((event.get("prize_pool") or {}).get("display"))
     return {
-        "poster_url": _poster_url(raw.get("bannerUrl"), raw.get("banner"), raw.get("bannerImage"), raw.get("posterUrl"), raw.get("poster"), raw.get("imageUrl"), raw.get("image"), raw.get("coverImage"), raw.get("thumbnail")),
+        "poster_url": _event_poster(raw, base="https://devnovate.co/"),
         "external_id": event.get("source_id"),
         "title": event.get("event_name"),
         "event_url": event.get("event_url"),
