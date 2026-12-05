@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from app.routes import auth, discovery, health, admin_overview, dashboard
+from app.routes import auth, discovery, health, admin_overview, dashboard, activity
 from app.services.bootstrap import initialize_accounts
 
 @asynccontextmanager
@@ -21,6 +21,7 @@ app.include_router(auth.router)
 app.include_router(discovery.router)
 app.include_router(admin_overview.router)
 app.include_router(dashboard.router)
+app.include_router(activity.router)
 
 frontend_dist = os.getenv('FRONTEND_DIST_DIR', '')
 if frontend_dist and os.path.isfile(os.path.join(frontend_dist, 'index.html')):
