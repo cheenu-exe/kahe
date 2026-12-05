@@ -73,7 +73,7 @@ def stream_hackathons(_identity=Depends(current_session)):
     def chunks():
         try:
             while True:
-                chunk = upstream.read(4096)
+                chunk = upstream.read1(4096) if hasattr(upstream, 'read1') else upstream.read(4096)
                 if not chunk:
                     break
                 yield chunk
