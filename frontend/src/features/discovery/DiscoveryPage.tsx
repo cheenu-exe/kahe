@@ -5,14 +5,14 @@ import './discovery.css';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
 type Hackathon = { id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
-type DiscoveryResponse = { status: string; count: number; platform_counts: Record<string, number>; generated_at: string; data: Hackathon[] };
+type DiscoveryResponse = { status: string; count: number; platform_counts: Record<string, number>; generated_at: string | null; data: Hackathon[]; loading?: boolean; stale?: boolean };
 const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill', 'Devnovate'];
 const ALL_DISTRICTS_LABEL = 'All districts';
 // Keep discovery controls while navigating between the list and event details.
 type DiscoveryFilters = { search: string; platform: string; mode: string; districtFilter: string; page: number };
 const EVENTS_PER_PAGE = 12;
 let discoveryFilters: DiscoveryFilters = { search: '', platform: 'All platforms', mode: 'All modes', districtFilter: ALL_DISTRICTS, page: 1 };
-type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean };
+type DiscoveryCache = { events: Hackathon[]; platformCounts: Record<string, number>; generatedAt: string | null; connected: boolean; loading: boolean; stale: boolean };
 let discoveryCache: DiscoveryCache | null = null;
 let discoveryInFlight: Promise<DiscoveryCache> | null = null;
 let discoveryCacheVersion = 0;
@@ -24,8 +24,8 @@ export function clearDiscoveryCache() {
   discoveryInFlight = null;
 }
 
-async function getDiscoverySnapshot(forceRefresh = false): Promise<DiscoveryCache> {
-  if (!forceRefresh && discoveryCache) return discoveryCache;
+async function getDiscoverySnapshot(forceRefresh = false, bypassCache = false): Promise<DiscoveryCache> {
+  if (!forceRefresh && !bypassCache && discoveryCache) return discoveryCache;
   if (!discoveryInFlight) {
     const requestVersion = discoveryCacheVersion;
     discoveryInFlight = (async () => {
@@ -41,9 +41,9 @@ async function getDiscoverySnapshot(forceRefresh = false): Promise<DiscoveryCach
       }
       const result = await eventsResponse.json() as DiscoveryResponse;
       if (!Array.isArray(result.data)) throw new Error('The scraper response did not contain an event list.');
-      return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected) };
+      return { events: result.data, platformCounts: result.platform_counts || {}, generatedAt: result.generated_at || null, connected: Boolean(health.connected), loading: Boolean(result.loading), stale: Boolean(result.stale) };
     })().then(snapshot => {
-      if (requestVersion === discoveryCacheVersion) discoveryCache = snapshot;
+      if (requestVersion === discoveryCacheVersion && !snapshot.loading) discoveryCache = snapshot;
       return snapshot;
     }).finally(() => {
       if (requestVersion === discoveryCacheVersion) discoveryInFlight = null;
@@ -97,9 +97,18 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
   const load = useCallback(async (forceRefresh = false) => {
     setLoading(true); setError('');
     try {
-      const snapshot = await getDiscoverySnapshot(forceRefresh);
-      setEvents(snapshot.events); setPlatformCounts(snapshot.platformCounts);
-      setGeneratedAt(snapshot.generatedAt); setConnected(snapshot.connected);
+      let snapshot = await getDiscoverySnapshot(forceRefresh, forceRefresh);
+      const applySnapshot = (value: DiscoveryCache) => {
+        setEvents(value.events); setPlatformCounts(value.platformCounts);
+        setGeneratedAt(value.generatedAt); setConnected(value.connected);
+      };
+      applySnapshot(snapshot);
+      // Keep rendering cached cards while the scraper updates in the background.
+      while (snapshot.loading) {
+        await new Promise(resolve => window.setTimeout(resolve, 1200));
+        snapshot = await getDiscoverySnapshot(false, true);
+        applySnapshot(snapshot);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load hackathons right now.');
     } finally {
