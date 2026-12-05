@@ -35,6 +35,8 @@ _money = re.compile(r"^\s*(?:(?:₹)|(?:INR\s*)|(?:Rs\.?\s*))?\s*([0-9][0-9,]*(?
 _cache_lock = threading.Lock()
 _cache = None
 _cache_created = 0.0
+_refreshing = False
+_refresh_state_lock = threading.Lock()
 
 
 def _now() -> str:
@@ -382,6 +384,46 @@ def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
     return events, reports
 
 
+
+def _refresh_snapshot_in_background() -> None:
+    global _refreshing
+    try:
+        _get_snapshot(force=True)
+    except Exception as exc:
+        print(f"[discovery] Background refresh failed: {exc}")
+    finally:
+        with _refresh_state_lock:
+            _refreshing = False
+
+
+def _get_fast_snapshot(force_refresh: bool = False) -> dict:
+    """Return cached data immediately and refresh it outside the request thread."""
+    global _refreshing
+    now = time.monotonic()
+    cache_is_fresh = _cache is not None and now - _cache_created < CACHE_TTL_SECONDS
+    should_refresh = force_refresh or not cache_is_fresh
+    if should_refresh:
+        with _refresh_state_lock:
+            if not _refreshing:
+                _refreshing = True
+                threading.Thread(target=_refresh_snapshot_in_background, daemon=True).start()
+    if _cache is not None:
+        result = dict(_cache)
+        result["loading"] = _refreshing
+        result["stale"] = not cache_is_fresh
+        return result
+    return {
+        "status": "success",
+        "count": 0,
+        "data": [],
+        "platform_counts": {key: 0 for key in SOURCE_NAMES},
+        "generated_at": None,
+        "sources": [],
+        "loading": True,
+        "stale": False,
+    }
+
+
 def _get_snapshot(force: bool = False) -> dict:
     global _cache, _cache_created
     if not force and _cache is not None and time.monotonic() - _cache_created < CACHE_TTL_SECONDS:
@@ -423,7 +465,7 @@ def list_hackathons(
             raise HTTPException(status_code=422, detail="Unsupported hackathon platform filter.")
     if mode and mode.lower() not in {"online", "offline", "hybrid"}:
         raise HTTPException(status_code=422, detail="Unsupported hackathon mode filter.")
-    snapshot = _get_snapshot(force=refresh)
+    snapshot = _get_fast_snapshot(force_refresh=refresh)
     selected_platforms = {value.strip().lower() for value in platform.split(",")} if platform else None
     selected_mode = mode.lower() if mode else None
     data = [
