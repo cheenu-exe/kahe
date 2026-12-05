@@ -4,7 +4,7 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -357,33 +357,74 @@ def _fetch_platform(platform: str) -> list[dict]:
 
 
 def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
+    global _cache
     pool = ThreadPoolExecutor(max_workers=len(SOURCE_NAMES))
-    futures = {key: pool.submit(_fetch_platform, key) for key in SOURCE_NAMES}
-    wait(futures.values(), timeout=FETCH_DEADLINE_SECONDS)
-    pool.shutdown(wait=False, cancel_futures=True)
+    futures = {pool.submit(_fetch_platform, key): key for key in SOURCE_NAMES}
+    pending = set(futures)
     events, reports = [], []
-    for platform, future in futures.items():
-        found, error = [], None
-        if not future.done():
-            error = "Timed out"
-        elif future.exception() is not None:
-            error = str(future.exception())
-        else:
-            found = [event for event in future.result() if _is_current(event)]
-        events.extend(found)
+    deadline = time.monotonic() + FETCH_DEADLINE_SECONDS
+
+    def publish_partial() -> None:
+        counts = {key: 0 for key in SOURCE_NAMES}
+        for event in events:
+            counts[event["platform"]] = counts.get(event["platform"], 0) + 1
+        # Publish each completed source so the UI can render before every source finishes.
+        _cache = {
+            "status": "success",
+            "count": len(events),
+            "data": list(events),
+            "platform_counts": counts,
+            "generated_at": generated_at,
+            "sources": list(reports),
+            "loading": True,
+            "stale": False,
+        }
+
+    try:
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = wait(pending, timeout=min(remaining, 0.5), return_when=FIRST_COMPLETED)
+            for future in done:
+                platform = futures[future]
+                found, error = [], None
+                if future.exception() is not None:
+                    error = str(future.exception())
+                else:
+                    found = [event for event in future.result() if _is_current(event)]
+                events.extend(found)
+                reports.append({
+                    "platform": platform,
+                    "status": "failed" if error else "success" if found else "empty",
+                    "events_discovered": len(found),
+                    "events_enriched": 0,
+                    "failed_extractions": 0,
+                    "error_message": error,
+                    "duration_ms": 0,
+                    "last_successful_sync": None if error else generated_at,
+                    "message": f"Failed: {error}" if error else "Success",
+                })
+                publish_partial()
+    finally:
+        for future in pending:
+            future.cancel()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    for future in pending:
+        platform = futures[future]
         reports.append({
             "platform": platform,
-            "status": "failed" if error else "success" if found else "empty",
-            "events_discovered": len(found),
+            "status": "failed",
+            "events_discovered": 0,
             "events_enriched": 0,
             "failed_extractions": 0,
-            "error_message": error,
+            "error_message": "Timed out",
             "duration_ms": 0,
-            "last_successful_sync": None if error else generated_at,
-            "message": f"Failed: {error}" if error else "Success",
+            "last_successful_sync": None,
+            "message": "Failed: Timed out",
         })
     return events, reports
-
 
 
 def _refresh_snapshot_in_background() -> None:
