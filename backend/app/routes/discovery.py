@@ -6,6 +6,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 from app.routes.auth import current_session
 
@@ -59,6 +60,27 @@ def get_hackathons(
     if payload.get('status') != 'success' or not isinstance(payload.get('data'), list):
         raise HTTPException(status_code=502, detail='The hackathon scraper returned an unexpected response.')
     return payload
+
+
+@router.get('/hackathons/stream')
+def stream_hackathons(_identity=Depends(current_session)):
+    request = Request(f'{SCRAPER_URL}/api/v1/hackathons/stream', headers={'Accept': 'text/event-stream', 'User-Agent': 'KAHE-Hackathon-Portal/1.0'})
+    try:
+        upstream = urlopen(request, timeout=15.0)
+    except (HTTPError, URLError, TimeoutError, OSError) as exc:
+        raise HTTPException(status_code=503, detail='The live scraper stream is unavailable.') from exc
+
+    def chunks():
+        try:
+            while True:
+                chunk = upstream.read(4096)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            upstream.close()
+
+    return StreamingResponse(chunks(), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 @router.get('/hackathons/{event_id}')
