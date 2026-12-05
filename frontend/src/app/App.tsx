@@ -6,7 +6,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { LoginPage } from '../features/auth/LoginPage';
 import { DiscoveryPage } from '../features/discovery/DiscoveryPage';
 import { HackathonDetailsPage } from '../features/discovery/HackathonDetailsPage';
-import { clearDiscoveryCache } from '../features/discovery/DiscoveryPage';
+import { clearDiscoveryCache, prefetchDiscovery } from '../features/discovery/DiscoveryPage';
 import './app.css';
 
 type Page = 'Dashboard' | 'Hackathon discovery' | 'Participant data collection' | 'Student registry' | 'Verification queue' | 'Reports' | 'Integrations' | 'Import & collection logs' | 'Admin settings';
@@ -21,7 +21,7 @@ function eventIdFromPath() { const match = window.location.pathname.match(/^\/ha
 export function App() {
   const [page, setPage] = useState<Page>('Dashboard'); const [detailId, setDetailId] = useState<string | null>(() => eventIdFromPath());
   const [user, setUser] = useState<SignedInUser | null>(null); const [checking, setChecking] = useState(true); const [mobileMenu, setMobileMenu] = useState(false);
-  useEffect(() => { fetch('/api/auth/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(data => setUser(data?.user ?? null)).catch(() => setUser(null)).finally(() => setChecking(false)); }, []);
+  useEffect(() => { fetch('/api/auth/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(data => { const authenticatedUser = data?.user ?? null; setUser(authenticatedUser); if (authenticatedUser) void prefetchDiscovery(); }).catch(() => setUser(null)).finally(() => setChecking(false)); }, []);
   useEffect(() => { const onPopState = () => { const id = eventIdFromPath(); setDetailId(id); if (!id) setPage('Hackathon discovery'); }; window.addEventListener('popstate', onPopState); return () => window.removeEventListener('popstate', onPopState); }, []);
   function navigate(pageName: Page) { if (eventIdFromPath()) window.history.pushState({}, '', '/'); setDetailId(null); setPage(pageName); setMobileMenu(false); }
   function openDetails(id: string) { window.history.pushState({ detailRoute: true }, '', `/hackathons/${encodeURIComponent(id)}`); setDetailId(id); setPage('Hackathon discovery'); window.scrollTo(0, 0); }
@@ -33,7 +33,7 @@ export function App() {
     setUser(null); navigate('Dashboard');
   }
   if (checking) return <div className="login-page"><div className="login-card loading-card"><BrandMark/><p>Checking secure session…</p></div></div>;
-  if (!user) return <LoginPage onAuthenticated={async () => { const r = await fetch('/api/auth/me', { credentials: 'same-origin' }); if (r.ok) { const d = await r.json(); setUser(d.user); } }} />;
+  if (!user) return <LoginPage onAuthenticated={async () => { const r = await fetch('/api/auth/me', { credentials: 'same-origin' }); if (r.ok) { const d = await r.json(); setUser(d.user); void prefetchDiscovery(); } }} />;
   const allowed = user.role === 'admin' ? nav : user.role === 'coordinator' || user.role === 'trainer' ? nav.filter(n => n.label !== 'Admin settings') : user.role === 'viewer' ? nav.filter(n => ['Dashboard', 'Hackathon discovery', 'Reports'].includes(n.label)) : nav.filter(n => ['Dashboard', 'Hackathon discovery'].includes(n.label));
   const shownPage = detailId ? 'Hackathon discovery' : page;
   const subtitle = shownPage === 'Dashboard' ? 'A current view of institutional participation and review activity.' : shownPage === 'Hackathon discovery' ? (detailId ? 'Event information from the original listing and available source details.' : 'Find public hackathon opportunities aggregated from supported platforms.') : 'Manage this part of the KAHE Hackathon Portal.';
