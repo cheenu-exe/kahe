@@ -30,11 +30,15 @@ function persistDiscoveryCache(snapshot: DiscoveryCache | null) {
 let discoveryCache: DiscoveryCache | null = readStoredDiscoveryCache();
 let discoveryInFlight: Promise<DiscoveryCache> | null = null;
 let discoveryCacheVersion = 0;
+let liveDiscoverySnapshot: DiscoveryCache | null = null;
+export function getLiveDiscoverySnapshot() { return liveDiscoverySnapshot ?? discoveryCache; }
+export function isDiscoveryRefreshing() { return discoveryInFlight !== null; }
 
 /** Clear session-scoped results when the authenticated user signs out. */
 export function clearDiscoveryCache() {
   discoveryCacheVersion += 1;
   discoveryCache = null;
+  liveDiscoverySnapshot = null;
   discoveryInFlight = null;
   try { if (typeof window !== 'undefined') window.localStorage.removeItem(DISCOVERY_STORAGE_KEY); } catch { /* Ignore unavailable storage. */ }
 }
@@ -53,6 +57,15 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
     let buffer = '', generatedAt: string | null = null, complete = false;
     const byId = new Map<string,Hackathon>();
     const failed = new Set<string>();
+    const publishLive = () => {
+      if (version !== discoveryCacheVersion) return;
+      const merged = new Map((discoveryCache?.events ?? []).map(event => [event.id,event]));
+      for (const [id,event] of byId) merged.set(id,{...merged.get(id),...event});
+      if (!merged.size) return;
+      const events = [...merged.values()];
+      liveDiscoverySnapshot = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt:discoveryCache?.generatedAt || new Date().toISOString(),connected:true,loading:true,stale:false};
+      window.dispatchEvent(new Event('discovery-live-update'));
+    };
     try {
       while (!complete) {
         const {value,done} = await reader.read();
@@ -64,7 +77,7 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
           const line = frame.split('\n').find(x=>x.startsWith('data: '));
           if (!line) continue;
           const payload = JSON.parse(line.slice(6));
-          if (name === 'hackathon' && payload?.id) byId.set(payload.id,{...byId.get(payload.id),...payload});
+          if (name === 'hackathon' && payload?.id) {byId.set(payload.id,{...byId.get(payload.id),...payload});publishLive();}
           if (name === 'source_done' && payload.status === 'failed') failed.add(String(payload.platform).toLowerCase());
           if (name === 'complete') {complete=true;generatedAt=payload.generated_at || new Date().toISOString();}
         }
@@ -76,14 +89,19 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
     for (const event of discoveryCache?.events || []) {
       if (failed.has(event.platform.toLowerCase()) && !byId.has(event.id)) byId.set(event.id,event);
     }
+    if (failed.size && !byId.size) throw new Error('No reliable refreshed events received. Previous results retained.');
     const events = [...byId.values()];
     const snapshot: DiscoveryCache = {events, platformCounts:Object.fromEntries(platforms.map(name=>[name.toLowerCase(),events.filter(e=>e.platform.toLowerCase()===name.toLowerCase()).length])),generatedAt,connected:true,loading:false,stale:failed.size>0};
-    discoveryCache=snapshot; persistDiscoveryCache(snapshot);
+    discoveryCache=snapshot; liveDiscoverySnapshot=null; persistDiscoveryCache(snapshot);
     window.dispatchEvent(new Event('discovery-snapshot-updated'));
     return snapshot;
   })();
   discoveryInFlight=request;
-  try { return await request; } finally { if (discoveryInFlight===request) discoveryInFlight=null; }
+  window.dispatchEvent(new Event('discovery-refresh-state'));
+  try { return await request; } catch(error) {
+    if (version===discoveryCacheVersion) {liveDiscoverySnapshot=null;window.dispatchEvent(new Event('discovery-refresh-failed'));}
+    throw error;
+  } finally { if (discoveryInFlight===request) {discoveryInFlight=null;window.dispatchEvent(new Event('discovery-refresh-state'));} }
 }
 
 export async function prefetchDiscovery() {
