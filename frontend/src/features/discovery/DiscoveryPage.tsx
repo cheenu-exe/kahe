@@ -97,18 +97,52 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
   const load = useCallback(async (forceRefresh = false) => {
     setLoading(true); setError('');
     try {
-      let snapshot = await getDiscoverySnapshot(forceRefresh, forceRefresh);
-      const applySnapshot = (value: DiscoveryCache) => {
-        setEvents(value.events); setPlatformCounts(value.platformCounts);
-        setGeneratedAt(value.generatedAt); setConnected(value.connected);
-      };
-      applySnapshot(snapshot);
-      // Keep rendering cached cards while the scraper updates in the background.
-      while (snapshot.loading) {
-        await new Promise(resolve => window.setTimeout(resolve, 1200));
-        snapshot = await getDiscoverySnapshot(false, true);
-        applySnapshot(snapshot);
+      if (!forceRefresh && discoveryCache) {
+        setEvents(discoveryCache.events);
+        setPlatformCounts(discoveryCache.platformCounts);
+        setGeneratedAt(discoveryCache.generatedAt);
+        setConnected(discoveryCache.connected);
+        setLoading(false);
+        return;
       }
+      const response = await fetch('/api/discovery/hackathons/stream', { credentials: 'same-origin', headers: { Accept: 'text/event-stream' } });
+      if (!response.ok || !response.body) throw new Error('Could not start the live event stream.');
+      setConnected(true);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const byId = new Map<string, Hackathon>((discoveryCache?.events || []).map(event => [event.id, event]));
+      const applyEvents = () => {
+        const next = [...byId.values()];
+        setEvents(next);
+        discoveryCache = { events: next, platformCounts: Object.fromEntries(platforms.map(name => [name.toLowerCase(), next.filter(event => event.platform.toLowerCase() === name.toLowerCase()).length])), generatedAt: new Date().toISOString(), connected: true, loading: true, stale: false };
+        setPlatformCounts(discoveryCache.platformCounts);
+      };
+      let complete = false;
+      while (!complete) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\\n\\n');
+        buffer = frames.pop() || '';
+        for (const frame of frames) {
+          const eventName = frame.match(/^event: (.+)$/m)?.[1];
+          const dataLine = frame.split('\\n').find(line => line.startsWith('data: '));
+          if (!dataLine) continue;
+          const payload = JSON.parse(dataLine.slice(6));
+          if (eventName === 'hackathon' && payload?.id) {
+            byId.set(payload.id, { ...byId.get(payload.id), ...payload });
+            applyEvents();
+          } else if (eventName === 'complete') {
+            complete = true;
+            setGeneratedAt(payload.generated_at || new Date().toISOString());
+          }
+        }
+      }
+      const finalEvents = [...byId.values()];
+      const finalCounts = Object.fromEntries(platforms.map(name => [name.toLowerCase(), finalEvents.filter(event => event.platform.toLowerCase() === name.toLowerCase()).length]));
+      discoveryCache = { events: finalEvents, platformCounts: finalCounts, generatedAt: new Date().toISOString(), connected: true, loading: false, stale: false };
+      setEvents(finalEvents); setPlatformCounts(finalCounts); setGeneratedAt(discoveryCache.generatedAt);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load hackathons right now.');
     } finally {
@@ -118,7 +152,7 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
   useEffect(() => {
     // A full browser reload starts a new JS session and fetches a fresh snapshot.
     // Client-side navigation back from event details keeps the existing snapshot.
-    if (!discoveryCache) void load(true);
+    if (!discoveryCache || discoveryCache.loading) void load(true);
     const refresh = () => { void load(true); };
     window.addEventListener('refresh-discovery', refresh);
     return () => window.removeEventListener('refresh-discovery', refresh);
