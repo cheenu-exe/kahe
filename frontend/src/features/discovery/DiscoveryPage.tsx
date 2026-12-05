@@ -6,7 +6,7 @@ import './discovery.css';
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
 type Hackathon = { id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
 type DiscoveryResponse = { status: string; count: number; platform_counts: Record<string, number>; generated_at: string; data: Hackathon[] };
-const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill'];
+const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill', 'Devnovate'];
 const ALL_DISTRICTS_LABEL = 'All districts';
 let hasFetchedDiscoveryInTab = false;
 function formatDate(value?: string | null) { if (!value) return 'Date not listed'; const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Date not listed' : new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }

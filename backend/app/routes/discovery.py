@@ -13,7 +13,7 @@ router = APIRouter(prefix='/api/discovery', tags=['Hackathon discovery'])
 SCRAPER_URL = os.getenv('HACKATHON_SCRAPER_URL', 'http://127.0.0.1:8080').rstrip('/')
 PLATFORMS = {
     'devfolio', 'unstop', 'devpost', 'mlh', 'hackerearth',
-    'hack2skill',
+    'hack2skill', 'devnovate',
 }
 
 
