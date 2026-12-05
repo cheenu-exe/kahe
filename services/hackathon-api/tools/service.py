@@ -365,6 +365,7 @@ def _scrape_all(generated_at: str) -> tuple[list[dict], list[dict]]:
     deadline = time.monotonic() + FETCH_DEADLINE_SECONDS
 
     def publish_partial() -> None:
+        global _cache
         counts = {key: 0 for key in SOURCE_NAMES}
         for event in events:
             counts[event["platform"]] = counts.get(event["platform"], 0) + 1
