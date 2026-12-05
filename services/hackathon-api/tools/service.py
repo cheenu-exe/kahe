@@ -36,6 +36,7 @@ _cache_lock = threading.Lock()
 _cache = None
 _cache_created = 0.0
 _refreshing = False
+_last_refresh_attempt = 0.0
 _refresh_state_lock = threading.Lock()
 
 
@@ -398,14 +399,15 @@ def _refresh_snapshot_in_background() -> None:
 
 def _get_fast_snapshot(force_refresh: bool = False) -> dict:
     """Return cached data immediately and refresh it outside the request thread."""
-    global _refreshing
+    global _refreshing, _last_refresh_attempt
     now = time.monotonic()
     cache_is_fresh = _cache is not None and now - _cache_created < CACHE_TTL_SECONDS
-    should_refresh = force_refresh or not cache_is_fresh
+    should_refresh = force_refresh or (not cache_is_fresh and now - _last_refresh_attempt >= 30)
     if should_refresh:
         with _refresh_state_lock:
-            if not _refreshing:
+            if not _refreshing and (force_refresh or now - _last_refresh_attempt >= 30):
                 _refreshing = True
+                _last_refresh_attempt = now
                 threading.Thread(target=_refresh_snapshot_in_background, daemon=True).start()
     if _cache is not None:
         result = dict(_cache)
