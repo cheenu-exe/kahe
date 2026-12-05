@@ -1,0 +1,44 @@
+
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "vite",
+      "buildCommand": "pnpm build",
+      "outputDirectory": "frontend/dist"
+    },
+    "backend": {
+      "root": "backend",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "hackathon-api",
+          "format": "url",
+          "env": "HACKATHON_SCRAPER_URL"
+        }
+      ]
+    },
+    "hackathon-api": {
+      "root": "services/hackathon-api/tools",
+      "framework": "fastapi",
+      "entrypoint": "service:app"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "app"
+      }
+    }
+  ]
+}
