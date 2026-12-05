@@ -53,20 +53,32 @@ export async function prefetchDiscovery() {
   if (discoveryCache) return;
   try { await getDiscoverySnapshot(true); } catch { /* DiscoveryPage displays the actionable error and retry control. */ }
 }
+
+export function getCachedHackathonDetails(id: string) {
+  const event = discoveryCache?.events.find(item => item.id === id);
+  if (!event) return null;
+  return {
+    ...event,
+    event_start_date: event.start_date,
+    event_end_date: event.end_date,
+    registration_deadline: event.registration_end,
+    event_url: event.url,
+  };
+}
 function formatDate(value?: string | null) { if (!value) return 'Date not listed'; const date = new Date(value); return Number.isNaN(date.getTime()) ? 'Date not listed' : new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function eventStatus(event: Hackathon) { const close = event.registration_end || event.end_date; if (!close) return 'Dates not listed'; const date = new Date(close); return Number.isNaN(date.getTime()) ? 'Dates not listed' : (date.getTime() < Date.now() ? 'Registration closed' : 'Registration open'); }
 function normalizedMode(mode: string) { const value = mode.toLowerCase(); if (value.includes('online')) return 'Online'; if (value.includes('hybrid')) return 'Hybrid'; if (value.includes('offline') || value.includes('on-campus') || value.includes('in-person')) return 'On-campus'; return mode ? mode.charAt(0).toUpperCase() + mode.slice(1) : 'Mode not listed'; }
-function locationTag(event: Hackathon) { const ignored = new Set(['tba', 'to be announced', 'unknown', 'location not listed', 'not available']); return [event.location, event.venue, event.address, event.city, event.state].map(value => value?.trim()).filter((value): value is string => Boolean(value && !ignored.has(value.toLowerCase()))).filter((value, index, all) => all.findIndex(item => item.toLowerCase() === value.toLowerCase()) === index).join(', '); }
+function locationTag(event: Hackathon) { if (normalizedMode(event.mode) === 'Online') return ''; const ignored = new Set(['tba', 'to be announced', 'unknown', 'location not listed', 'not available']); return [event.location, event.venue, event.address, event.city, event.state].map(value => value?.trim()).filter((value): value is string => Boolean(value && !ignored.has(value.toLowerCase()))).filter((value, index, all) => all.findIndex(item => item.toLowerCase() === value.toLowerCase()) === index).join(', '); }
 export function safeEventUrl(value?: string | null) { try { const url = new URL(value || ''); return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null; } catch { return null; } }
 function shortDate(value?: string | null) { const date = new Date(value || ''); return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function duration(event: Hackathon) { const start = shortDate(event.start_date); const end = shortDate(event.end_date); if (start && end) return start === end ? start : `${start} – ${end}`; return start ? `Starts ${start}` : end ? `Ends ${end}` : 'Dates not listed'; }
 export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDetails: (id: string) => void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
-  const location = locationTag(event) || (mode === 'Online' ? 'Online' : 'Location to be announced');
+  const location = locationTag(event) || (mode === 'Online' ? '' : 'Location to be announced');
   return <article className="panel event-card">
     <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
-    <div className="event-details"><span><CalendarDays size={14}/>{duration(event)}</span><span className="event-location"><MapPin size={14}/>{location}</span><span><Clock3 size={14}/>{mode}</span></div>
+    <div className="event-details"><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>
     <div className="event-actions"><button className="button-secondary" onClick={() => event.id && onViewDetails(event.id)} disabled={!event.id}>View details</button>{eventUrl ? <a className="button-primary" href={eventUrl} target="_blank" rel="noopener noreferrer">Register <ArrowUpRight size={15}/></a> : <span className="event-link-disabled">Registration link unavailable</span>}</div>
   </article>;
 }
