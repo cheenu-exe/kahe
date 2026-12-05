@@ -19,3 +19,10 @@ describe('strict normalized-name discovery deduplication',()=>{
     expect(normalizedEventName('Hack Sprint-3.0')).toBe('hacksprint30');
   });
 });
+
+it('merges letter O and digit zero in numeric edition suffixes',()=>{
+  const result=deduplicateEvents([event('a','devnovate','Hacksprint 3.O',null,null),event('b','devfolio','Hacksprint 3.0',null,null),event('c','unstop','Hacksprint 3.０',null,null)]);
+  expect(result).toHaveLength(1);
+  expect(result[0].source_links).toHaveLength(3);
+  expect(normalizedEventName('Code')).not.toBe(normalizedEventName('C0de'));
+});
