@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import './discovery.css';
+import { EventActivity } from '../workspace/ActivityPages';
 
 type HackathonDetail = {
   title?: string; platform?: string; mode?: string; location?: string | null;
@@ -62,7 +63,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   </>;
 }
 
-export function HackathonDetailsPage({ id, onBack, initialEvent }: { id: string; onBack: () => void; initialEvent?: HackathonDetail | null }) {
+export function HackathonDetailsPage({ id, onBack, initialEvent, staff = false }: { id: string; onBack: () => void; initialEvent?: HackathonDetail | null; staff?: boolean }) {
   const [event, setEvent] = useState<HackathonDetail | null>(() => initialEvent ?? null); const [loading, setLoading] = useState(() => !initialEvent); const [error, setError] = useState(''); const [notFound, setNotFound] = useState(false);
   useEffect(() => { const controller = new AbortController(); setError(''); setNotFound(false);
     if (initialEvent) { setEvent(initialEvent); setLoading(false); return () => controller.abort(); }
@@ -77,6 +78,6 @@ export function HackathonDetailsPage({ id, onBack, initialEvent }: { id: string;
   if (error || !event) return <div className="panel detail-state" role="alert"><h2>Event details unavailable</h2><p>{error || 'The event response was empty.'}</p><button className="button-secondary" onClick={onBack}>Back to discovery</button></div>;
   return <div className="hackathon-detail">
     <button className="detail-back" onClick={onBack}><ArrowLeft size={16}/> Back to discovery</button>
-    <EventDetails event={event}/>
+    <EventDetails event={event}/>{staff&&<EventActivity id={id}/>}
   </div>;
 }
