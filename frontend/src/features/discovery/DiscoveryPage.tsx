@@ -127,12 +127,21 @@ function locationTag(event: Hackathon) { if (normalizedMode(event.mode) === 'Onl
 export function safeEventUrl(value?: string | null) { try { const url = new URL(value || ''); return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null; } catch { return null; } }
 function shortDate(value?: string | null) { const date = new Date(value || ''); return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function duration(event: Hackathon) { const start = shortDate(event.start_date); const end = shortDate(event.end_date); if (start && end) return start === end ? start : `${start} – ${end}`; return start ? `Starts ${start}` : end ? `Ends ${end}` : 'Dates not listed'; }
-export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDetails: (id: string) => void }) {
+function posterCandidates(event: Hackathon): string[] {
+  return [...new Set([safeEventUrl(event.poster_url),safeEventUrl(event.banner_url)].filter((url): url is string => Boolean(url && url.startsWith('https:'))))];
+}
+export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: { event: Hackathon; onViewDetails: (id: string) => void; failedUrls?: ReadonlySet<string>; onPosterError?: (url:string)=>void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
   const location = locationTag(event) || (mode === 'Online' ? '' : 'Location to be announced');
-  const poster = safeEventUrl(event.poster_url) || safeEventUrl(event.banner_url);
-  const [failedPoster,setFailedPoster] = useState<string|null>(null);
-  return <article className="panel event-card">{poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+  const [localFailures,setLocalFailures] = useState<ReadonlySet<string>>(()=>new Set());
+  const failures = failedUrls ?? localFailures;
+  const candidates = posterCandidates(event);
+  const poster = candidates.find(url=>!failures.has(url));
+  const handlePosterError = (url:string) => {
+    if(onPosterError) onPosterError(url);
+    else setLocalFailures(old=>new Set([...old,url]));
+  };
+  return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <div className="event-poster">{candidates.length ? "Source image could not load" : "Source poster unavailable"}</div>}
     <div className="event-card-top"><span className="platform-label">{event.platform || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>
@@ -142,6 +151,8 @@ export function EventCard({ event, onViewDetails }: { event: Hackathon; onViewDe
 export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) => void }) {
   const [events, setEvents] = useState<Hackathon[]>(() => discoveryCache?.events ?? []); const [platformCounts, setPlatformCounts] = useState<Record<string, number>>(() => discoveryCache?.platformCounts ?? {}); const [generatedAt, setGeneratedAt] = useState<string | null>(() => discoveryCache?.generatedAt ?? null); const [connected, setConnected] = useState<boolean | null>(() => discoveryCache?.connected ?? null); const [loading, setLoading] = useState(() => discoveryCache === null); const [error, setError] = useState(''); const [search, setSearch] = useState(() => discoveryFilters.search); const [platform, setPlatform] = useState(() => discoveryFilters.platform); const [mode, setMode] = useState(() => discoveryFilters.mode); const [districtFilter, setDistrictFilter] = useState(() => discoveryFilters.districtFilter); const [page, setPage] = useState(() => discoveryFilters.page);
   const [layout,setLayout] = useState("grid");
+  const [failedUrls,setFailedUrls] = useState<ReadonlySet<string>>(()=>new Set());
+  const markPosterFailed = useCallback((url:string)=>setFailedUrls(old=>old.has(url)?old:new Set([...old,url])),[]);
   const goToPage = (value: number) => { const next = Math.max(1, value); discoveryFilters.page = next; setPage(next); };
   const updateSearch = (value: string) => { discoveryFilters.search = value; setSearch(value); goToPage(1); };
   const updatePlatform = (value: string) => { discoveryFilters.platform = value; setPlatform(value); goToPage(1); };
@@ -154,24 +165,32 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
   const load = useCallback(async (forceRefresh = false) => {
     if (!forceRefresh && discoveryCache) {applySnapshot(discoveryCache);setLoading(false);return;}
     setLoading(true);setError('');
-    try {applySnapshot(await refreshFixedDiscoverySnapshot());}
+    try {const snapshot=await refreshFixedDiscoverySnapshot();setFailedUrls(new Set());applySnapshot(snapshot);}
     catch (cause) {setError(cause instanceof Error ? cause.message : 'Unable to load hackathons.');}
     finally {setLoading(false);}
   },[applySnapshot]);
   useEffect(()=>{
     void load();
     const refresh=()=>{void load(true);};
-    const updated=()=>{if(discoveryCache)applySnapshot(discoveryCache);};
+    const updated=()=>{if(discoveryCache){setFailedUrls(new Set());applySnapshot(discoveryCache);}};
     window.addEventListener('refresh-discovery',refresh);
     window.addEventListener('discovery-snapshot-updated',updated);
     return ()=>{window.removeEventListener('refresh-discovery',refresh);window.removeEventListener('discovery-snapshot-updated',updated);};
   },[load,applySnapshot]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
   const filtered = useMemo(() => events.filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${event.platform} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && event.platform.toLowerCase() !== platform.toLowerCase()) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / EVENTS_PER_PAGE));
+  // Stable partition after filters, before pagination. Never drop events or alter totals.
+  const ordered = useMemo(()=>{
+    const withPoster: Hackathon[] = [], withoutPoster: Hackathon[] = [];
+    for(const event of filtered) {
+      (posterCandidates(event).some(url=>!failedUrls.has(url))?withPoster:withoutPoster).push(event);
+    }
+    return [...withPoster,...withoutPoster];
+  },[filtered,failedUrls]);
+  const pageCount = Math.max(1, Math.ceil(ordered.length / EVENTS_PER_PAGE));
   const currentPage = Math.min(page, pageCount);
   useEffect(() => { if (page > pageCount) goToPage(pageCount); }, [page, pageCount]);
-  const pageEvents = filtered.slice((currentPage - 1) * EVENTS_PER_PAGE, currentPage * EVENTS_PER_PAGE);
+  const pageEvents = ordered.slice((currentPage - 1) * EVENTS_PER_PAGE, currentPage * EVENTS_PER_PAGE);
   const countsLabel = platforms.map(name => `${name}: ${platformCounts[name.toLowerCase()] || 0}`).join(' · ');
   return <div className="discovery-page"><section className="discovery-toolbar panel"><div className="discovery-intro"><div className={`connection-pill ${connected ? 'connected' : connected === false ? 'disconnected' : 'checking'}`}>{connected ? <Wifi size={14}/> : <WifiOff size={14}/>} {connected ? 'Scraper connected' : connected === false ? 'Scraper unavailable' : 'Checking scraper'}</div><p>Live opportunities aggregated from public hackathon listings. Discovery does not confirm student registration.</p></div><button className="button-secondary refresh-button" onClick={() => void load(true)} disabled={loading}><RefreshCw size={15} className={loading ? 'spin' : ''}/>{loading ? 'Fetching sources…' : 'Refresh events'}</button>
     <div className="discovery-filters"><label className="discovery-search"><Search size={15}/><input aria-label="Search hackathons" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search by event, platform, or location"/></label><select aria-label="Filter by platform" value={platform} onChange={event => updatePlatform(event.target.value)}><option>All platforms</option>{platforms.map(name => <option key={name}>{name}</option>)}</select><select aria-label="Filter by mode" value={mode} onChange={event => updateMode(event.target.value)}><option>All modes</option><option>Online</option><option>On-campus</option><option>Hybrid</option></select><select aria-label="Filter by district" value={districtFilter} onChange={event => updateDistrict(event.target.value)}><option value={ALL_DISTRICTS}>{ALL_DISTRICTS_LABEL}</option>{districtOptions.map(([key, district]) => <option key={key} value={key}>{district.district}, {district.state}</option>)}</select></div>
@@ -179,6 +198,6 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     {error && <div className="discovery-alert" role="alert"><WifiOff size={17}/><div><strong>Live discovery could not be loaded</strong><p>{error}</p><small>Previous successful results are retained.</small></div><button className="button-secondary" onClick={() => void load(true)} disabled={loading}>Try again</button></div>}
     {!error && !loading && events.length === 0 && <section className="panel discovery-empty"><CalendarDays size={23}/><strong>The scraper returned no upcoming events</strong><span>The service is responding, but its current source fetches did not produce active event listings. Try refreshing later.</span>{countsLabel && <small>Source counts: {countsLabel}</small>}</section>}
     {!error && events.length > 0 && !loading && filtered.length === 0 && <section className="panel discovery-empty"><Search size={22}/><strong>No events match these filters</strong><span>Change or clear the search and filters to see more results.</span><button className="button-secondary" onClick={clearFilters}>Clear filters</button></section>}
-    {pageEvents.length > 0 && <><div className={"event-grid "+(layout==="list"?"list-view":"")}>{pageEvents.map((event, index) => <EventCard key={event.id || event.url || `${event.title}-${(currentPage - 1) * EVENTS_PER_PAGE + index}`} event={event} onViewDetails={onViewDetails}/>)}</div>{pageCount > 1 && <nav className="discovery-pagination" aria-label="Hackathon result pages"><button className="button-secondary" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button><span>Page {currentPage} of {pageCount}</span><button className="button-secondary" onClick={() => goToPage(currentPage + 1)} disabled={currentPage === pageCount}>Next</button></nav>}</>}
+    {pageEvents.length > 0 && <><div className={"event-grid "+(layout==="list"?"list-view":"")}>{pageEvents.map((event, index) => <EventCard key={event.id || event.url || `${event.title}-${(currentPage - 1) * EVENTS_PER_PAGE + index}`} event={event} onViewDetails={onViewDetails} failedUrls={failedUrls} onPosterError={markPosterFailed}/>)}</div>{pageCount > 1 && <nav className="discovery-pagination" aria-label="Hackathon result pages"><button className="button-secondary" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button><span>Page {currentPage} of {pageCount}</span><button className="button-secondary" onClick={() => goToPage(currentPage + 1)} disabled={currentPage === pageCount}>Next</button></nav>}</>}
     {events.length > 0 && !loading && <div className="discovery-footer"><span>Returned result counts: {countsLabel || 'not reported'}</span><span>·</span><span>The upstream does not expose per-platform fetch errors; a zero count may mean no matching listings or a source fetch that yielded no results.</span><span>·</span><span>Verify listing details at the event page.</span></div>}</div>;
 }
