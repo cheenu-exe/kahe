@@ -537,7 +537,7 @@ def _stream_discovery_events():
             try:
                 kind, platform, payload = updates.get(timeout=15)
             except queue.Empty:
-                yield f"event: heartbeat\\ndata: {{}}\\n\\n"
+                yield f"event: heartbeat\ndata: {{}}\n\n"
                 continue
             if kind == "event":
                 event = payload
@@ -551,11 +551,11 @@ def _stream_discovery_events():
                     "platform_counts": counts, "generated_at": generated_at,
                     "sources": list(reports), "loading": True, "stale": False,
                 }
-                yield "event: hackathon\\ndata: " + json.dumps(event, ensure_ascii=False) + "\\n\\n"
+                yield "event: hackathon\ndata: " + json.dumps(event, ensure_ascii=False) + "\n\n"
             else:
                 reports.append({"platform": platform, **payload})
                 finished += 1
-                yield "event: source_done\\ndata: " + json.dumps({"platform": platform, **payload}) + "\\n\\n"
+                yield "event: source_done\ndata: " + json.dumps({"platform": platform, **payload}) + "\n\n"
         events = list(merged.values())
         counts = {key: sum(1 for item in events if item.get("platform") == key) for key in SOURCE_NAMES}
         _cache = {
@@ -564,7 +564,7 @@ def _stream_discovery_events():
             "sources": reports, "loading": False, "stale": False,
         }
         _cache_created = time.monotonic()
-        yield "event: complete\\ndata: " + json.dumps({"count": len(events), "generated_at": generated_at}) + "\\n\\n"
+        yield "event: complete\ndata: " + json.dumps({"count": len(events), "generated_at": generated_at}) + "\n\n"
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
