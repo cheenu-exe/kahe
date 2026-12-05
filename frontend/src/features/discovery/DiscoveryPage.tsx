@@ -16,7 +16,13 @@ const DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v2';
 const LEGACY_DISCOVERY_STORAGE_KEY = 'kahe-discovery-snapshot-v1';
 // Keep source IDs intact for detail lookup and future participation reconciliation.
 export function normalizedEventName(title:string) {
-  return (title || '').normalize('NFKC').toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
+  // Treat letter O and digit zero as equivalent ONLY in numeric edition tokens.
+  // E.g. Hacksprint 3.O and Hacksprint 3.0, not ordinary words containing O.
+  return (title || '').normalize('NFKD').toLowerCase()
+    .replace(/\p{M}/gu,'')
+    .replace(/[\u200B-\u200D\uFEFF]/g,'')
+    .replace(/(\d[.\-]\s*)o\b/g,(_match, prefix:string)=>prefix+'0')
+    .replace(/[^\p{L}\p{N}]+/gu,'');
 }
 function sourcePlatforms(event:Hackathon) {return event.source_platforms?.length?event.source_platforms:[event.platform];}
 export function deduplicateEvents(events:Hackathon[]):Hackathon[] {
