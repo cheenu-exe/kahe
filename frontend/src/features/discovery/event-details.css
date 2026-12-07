@@ -1,0 +1,37 @@
+.hackathon-detail{min-width:0}
+.hackathon-detail .detail-hero h1{font-size:clamp(28px,3vw,32px);overflow-wrap:anywhere}
+.hackathon-detail .detail-kicker,.hackathon-detail .event-meta,.hackathon-detail .detail-note,.hackathon-detail .detail-back,.hackathon-detail .detail-text-link{font-size:14px}
+.hackathon-detail .event-state{font-size:13px}
+.hackathon-detail .event-stat-grid strong{font-size:24px;overflow-wrap:anywhere}
+.hd-banner{width:100%;min-width:0;border:1px solid var(--color-border);border-radius:var(--radius-panel);overflow:hidden;background:var(--color-background)}
+.hd-banner img{display:block;width:100%;height:auto;max-width:100%;max-height:none;object-fit:contain}
+.hd-placeholder{min-height:100px;display:grid;place-items:center;padding:var(--space-4);color:var(--color-muted);font-size:14px}
+.hd-tabs{display:flex;gap:var(--space-2);border-bottom:1px solid var(--color-border);padding:0 var(--space-2)}
+.hd-tabs button{border:0;border-bottom:3px solid transparent;background:transparent;color:var(--color-muted);font-size:15px;font-weight:650;padding:var(--space-3) var(--space-5)}
+.hd-tabs button[aria-pressed=true]{color:var(--color-green-dark);border-bottom-color:var(--color-green)}
+.hd-content{display:grid;gap:var(--space-5);min-width:0}
+.hd-section{min-width:0;background:var(--color-background);border:1px solid var(--color-border);border-radius:var(--radius-panel);padding:var(--space-6);overflow-wrap:anywhere}
+.hd-section h2{display:flex;align-items:center;gap:var(--space-3);font-size:22px;line-height:1.3;margin:0 0 var(--space-5);color:var(--color-text)}
+.hd-icon{display:inline-flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:var(--radius-card);background:var(--color-green-soft);color:var(--color-green-dark)}
+.hd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);margin:0}
+.hd-info,.hd-resource,.hd-prize,.hd-theme{min-width:0;border:1px solid var(--color-border);border-radius:var(--radius-card);padding:var(--space-4);background:var(--color-background)}
+.hd-info{display:flex;gap:var(--space-3);align-items:flex-start;font-size:15px;line-height:1.6}
+.hd-info>svg{color:var(--color-green-dark);flex:none;margin-top:3px}
+.hd-info dt,.hd-muted{font-size:14px;color:var(--color-muted)}
+.hd-info dd{margin:2px 0 0;font-size:15px;font-weight:600;color:var(--color-text)}
+.hd-copy p,.hd-theme p{font-size:15px;line-height:1.75;margin:0 0 var(--space-3)}
+.hd-copy p:last-child,.hd-theme p:last-child{margin-bottom:0}
+.hd-total{display:flex;align-items:center;gap:var(--space-4);background:var(--color-yellow-soft);color:var(--color-yellow);border:1px solid var(--color-border);border-radius:var(--radius-card);padding:var(--space-5);margin-bottom:var(--space-4)}
+.hd-total>svg{flex:none}.hd-total span,.hd-total strong{display:block}.hd-total strong{font-size:clamp(24px,3vw,32px);line-height:1.3}
+.hd-prizes,.hd-themes{grid-template-columns:repeat(3,minmax(0,1fr))}
+.hd-prize,.hd-theme,.hd-resource{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3)}
+.hd-prize .hd-icon{background:var(--color-yellow-soft);color:var(--color-yellow)}
+.hd-prize strong{font-size:26px;color:var(--color-text)}
+.hd-section h3{font-size:17px;line-height:1.4;margin:0;color:var(--color-text)}
+.hd-notes{margin-top:var(--space-5)}.hd-notes h3{margin-bottom:var(--space-3)}
+.hd-theme{min-height:136px;transition:border-color var(--motion);}.hd-theme:hover{border-color:var(--color-green)}
+.hd-theme .hd-icon{background:var(--color-blue-soft);color:var(--color-text)}
+.hd-resource .button-secondary{margin-top:auto;text-decoration:none;font-size:14px;max-width:100%;white-space:normal}
+.hd-tabs button:focus-visible,.hd-resource a:focus-visible{outline:2px solid var(--color-green);outline-offset:2px}
+@media(max-width:1050px){.hd-themes,.hd-prizes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.hd-grid,.hd-themes,.hd-prizes{grid-template-columns:1fr}.hd-section{padding:var(--space-4)}.hd-section h2{font-size:20px}.hd-total{padding:var(--space-4)}}

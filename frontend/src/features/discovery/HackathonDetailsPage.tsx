@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Trophy, CheckCircle, Layers, FileText, CalendarDays, MapPin } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CalendarDays, MapPin, BookOpen, Award } from 'lucide-react';
+import { EventBanner, EventOverview, Eligibility, InformationSection, PrizeDistribution, ParticipantBenefits, ThemesGrid, EventResources, AdditionalInformation, parseDescription, type Prize } from './EventDetailSections';
 import './discovery.css';
+import './event-details.css';
 
 type HackathonDetail = {
-  poster_url?: string | null; banner_url?: string | null;
+  poster_url?: string | null; banner_url?: string | null; poster_urls?: string[];
+  prize_pool?: { total_prize_pool?: number | null; distribution?: { position: string; amount: number | null }[] } | string | null;
   title?: string; platform?: string; mode?: string; location?: string | null;
   event_start_date?: string | null; event_end_date?: string | null;
   registration_start?: string | null; registration_deadline?: string | null;
@@ -24,52 +27,12 @@ function registrationState(event: HackathonDetail) {
   return closes ? 'open' : 'unknown';
 }
 
-function Card({ title, rows }: { title: string; rows: Array<[string, string | null | undefined]> }) {
-  const filled = rows.filter(([, value]) => value);
-  return filled.length ? <section className="panel detail-panel"><h2>{title}</h2><dl>{filled.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section> : null;
-}
-
-function StructuredDescription({ description, tags }: { description?: string | null; tags?: string[] }) {
-  const groups: Record<string,string[]> = {};
-  const prizes: {label:string; amount:string}[] = [];
-  const resources: {label:string; url:string}[] = [];
-  const add = (key:string,line:string) => { const list = groups[key] ||= []; if (!list.includes(line)) list.push(line); };
-  let section = 'About the Event';
-  for (const raw of (description || '').split(/\r?\n/)) {
-    const line = raw.trim().replace(/^#{1,6}\s+|^[-*]\s+|^\d+\.\s+/,'').replace(/\*\*/g,'').trim();
-    if (!line || /^[|:\s-]+$/.test(line)) continue;
-    const heading = line.replace(/:$/,'').toLowerCase();
-    if (/^(about( the| this)? event|about|overview|event overview)$/.test(heading)) { section='About the Event'; continue; }
-    if (/^(prizes?( pool| distribution| and rewards)?|rewards|additional rewards)$/.test(heading)) { section='Prize Information'; continue; }
-    if (/^(themes?( & domains| and domains)?|themes & challenges|domains|tracks|themes and challenges)$/.test(heading)) { section='Themes & Domains'; continue; }
-    if (/^(participant benefits|what participants get|what you get|benefits|perks)$/.test(heading)) { section='What Participants Get'; continue; }
-    if (/^(open innovation|event timeline|schedule|registration information|eligibility|rules and guidelines|contact information|contact|resources|event resources)$/.test(heading)) { section=line.replace(/:$/,''); continue; }
-    const url = httpUrl(line.match(/https?:\/\/[^\s|)]+/)?.[0]);
-    if (url) { resources.push({label:line.split(url)[0].replace(/[|:[\]]/g,'').trim() || 'Event resource',url}); continue; }
-    const amount = line.match(/(?:₹|INR\s*|Rs\.?\s*)[\d,]+(?:\.\d+)?(?:\s*(?:lakh|lac|k))?/i);
-    const rank = line.match(/\b(?:first runner[- ]?up|second runner[- ]?up|[12](?:st|nd) runner[- ]?up|winner|custom (?:problem statements?|ps)(?: winners?)?)\b/i);
-    if (amount && rank && line.length < 130) { if (!prizes.some(p=>p.label.toLowerCase()===rank[0].toLowerCase())) prizes.push({label:rank[0],amount:amount[0]}); continue; }
-    if (/^(?:position|resource|field)\s*\|/i.test(line.replace(/^\|\s*/,''))) continue;
-    if (section==='Themes & Domains' && (line.length>65 || /[.!?]$/.test(line))) section='Additional Information';
-    if (section==='Prize Information' && !amount) section='Additional Information';
-    add(section,line.replace(/^\|\s*|\s*\|$/g,'').replace(/\s*\|\s*/g,' · '));
-  }
-  for (const tag of tags || []) if (tag.length<=65) add('Themes & Domains',tag);
-  const order=['About the Event','Prize Distribution','Themes & Domains','What Participants Get'];
-  const copy=(name:string)=><section className="event-editorial-section" key={name}><h2>{name}</h2><div className="event-copy">{groups[name].map((line,i)=><p key={i}>{line}</p>)}</div></section>;
-  return <div className="event-editorial">
-    {groups['About the Event'] ? copy('About the Event') : null}
-    {prizes.length>0 && <section className="event-editorial-section"><h2>Prize Distribution</h2><div className="event-prize-grid">{prizes.map(p=><div className="event-prize-tile" key={p.label}><Trophy size={18}/><strong>{p.amount}</strong><small>{p.label}</small></div>)}</div></section>}
-    {groups['Themes & Domains']?.length>0 && <section className="event-editorial-section"><h2>Themes & Domains</h2><div className="event-theme-grid">{groups['Themes & Domains'].map(t=><div className="event-theme-tile" key={t}><Layers size={18}/><span>{t}</span></div>)}</div></section>}
-    {groups['What Participants Get']?.length>0 && <section className="event-editorial-section"><h2>What Participants Get</h2><div className="event-benefit-grid">{groups['What Participants Get'].map(t=><div className="event-benefit" key={t}><CheckCircle size={16}/><span>{t}</span></div>)}</div></section>}
-    {Object.keys(groups).filter(k=>!order.includes(k)).map(copy)}
-    {resources.length>0 && <section className="event-editorial-section"><h2>Event Resources</h2><div className="event-resource-grid">{resources.map((r,i)=><div className="event-resource" key={i}><FileText size={18}/><a href={r.url} target="_blank" rel="noopener noreferrer">{r.label}<ArrowUpRight size={14}/></a></div>)}</div></section>}
-  </div>;
-}
-
 export function EventDetails({ event }: { event: HackathonDetail }) {
-  const poster = httpUrl(event.poster_url) || httpUrl(event.banner_url);
-  const [failedPoster,setFailedPoster] = useState<string|null>(null);
+  const [tab, setTab] = useState<'overview' | 'themes'>('overview');
+  const { groups, prizes, resources } = parseDescription(event.description_text, event.tags);
+  const pool = typeof event.prize_pool === 'object' ? event.prize_pool : null;
+  const prizeCards: Prize[] = prizes.length ? prizes : (pool?.distribution || []).flatMap(p => p.position && p.amount != null ? [{label:p.position,amount: new Intl.NumberFormat('en-IN').format(p.amount)}] : []);
+  const total = event.prize_pool_text || (pool?.total_prize_pool != null ? new Intl.NumberFormat('en-IN').format(pool.total_prize_pool) : null);
   const state = registrationState(event);
   const eventUrl = httpUrl(event.event_url) || httpUrl(event.url);
   const registerUrl = httpUrl(event.registration_url);
@@ -80,7 +43,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   const opens = format(parseDate(event.registration_start)); const closes = format(parseDate(event.registration_deadline));
   const mode = MODES[(event.mode || '').toLowerCase()] || null;
   const showLocation = mode !== 'Online';
-  const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', event.prize_pool_text]] as const).filter(([, value]) => !value).map(([label]) => label);
+  const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', total]] as const).filter(([, value]) => !value).map(([label]) => label);
   return <>
     <header className="panel detail-hero event-editorial-hero">
       <div>
@@ -93,11 +56,19 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    {poster && failedPoster !== poster ? <img className="event-poster" style={{maxHeight:220,objectFit:"contain"}} src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+    <EventBanner title={event.title} poster={event.poster_url} banner={event.banner_url} candidates={event.poster_urls}/>
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
-    <StructuredDescription description={event.description_text} tags={event.tags}/>
-    <Card title="Registration & eligibility" rows={[['Team size',event.team_size],['Eligibility',event.eligibility],['Opens',opens],['Closes',closes]]}/>
+    <nav className="hd-tabs" aria-label="Event details sections"><button type="button" aria-pressed={tab==='overview'} onClick={()=>setTab('overview')}>Overview</button><button type="button" aria-pressed={tab==='themes'} onClick={()=>setTab('themes')}>Themes</button></nav>
+    {tab==='themes' ? <ThemesGrid themes={groups.Themes || []}/> : <div className="hd-content">
+      {groups['About the Event']?.length > 0 && <InformationSection title="About the Event" icon={BookOpen}><div className="hd-copy">{groups['About the Event'].map(line=><p key={line}>{line}</p>)}</div></InformationSection>}
+      <EventOverview rows={[["Organizer",event.organizer],["Event mode",mode],["Location",showLocation ? event.location : null],["Event dates",eventDates],["Duration",event.duration],["Registration fee",event.registration_fee == null ? null : String(event.registration_fee)]]}/>
+      <PrizeDistribution total={total} prizes={prizeCards} notes={groups['Prize Information'] || []}/>
+      {groups['What Participants Will Receive']?.length > 0 && <InformationSection title="What Participants Will Receive" icon={Award}><ParticipantBenefits items={groups['What Participants Will Receive']}/></InformationSection>}
+      <Eligibility rows={[["Team size",event.team_size],["Eligibility",event.eligibility],["Opens",opens],["Closes",closes]]}/>
+      <AdditionalInformation groups={Object.entries(groups).filter(([name])=>!['About the Event','Themes','Prize Information','What Participants Will Receive'].includes(name))}/>
+      <EventResources resources={[...resources,...(eventUrl && !resources.some(r=>r.url===eventUrl) ? [{label:'Official event website',url:eventUrl}] : []),...(registerUrl && registerUrl!==eventUrl && !resources.some(r=>r.url===registerUrl) ? [{label:'Registration link',url:registerUrl}] : [])]}/>
+    </div>}
   </>;
 }
 
@@ -116,6 +87,6 @@ export function HackathonDetailsPage({ id, onBack, initialEvent }: { id: string;
   if (error || !event) return <div className="panel detail-state" role="alert"><h2>Event details unavailable</h2><p>{error || 'The event response was empty.'}</p><button className="button-secondary" onClick={onBack}>Back to discovery</button></div>;
   return <div className="hackathon-detail">
     <button className="detail-back" onClick={onBack}><ArrowLeft size={16}/> Back to discovery</button>
-    <EventDetails event={event}/>
+    <EventDetails key={id} event={event}/>
   </div>;
 }
