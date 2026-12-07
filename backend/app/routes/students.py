@@ -1,0 +1,68 @@
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, ConfigDict
+from sqlalchemy import String, ForeignKey, select
+from sqlalchemy.orm import Mapped, mapped_column, Session
+from sqlalchemy.exc import IntegrityError
+from app.database import Base, get_db
+from app.models.auth import User
+from app.models.participation import StudentProfile
+from app.routes.auth import require_roles, require_csrf
+from app.services.auth_service import hash_password
+from app.utils.identity import normalize_institutional_email, InstitutionalEmailError
+
+router = APIRouter(prefix='/api/students', tags=['Student registry'])
+
+class StudentRoster(Base):
+    __tablename__ = 'student_roster'
+    student_id: Mapped[int] = mapped_column(ForeignKey('users.id'), primary_key=True)
+    roll_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    batch: Mapped[str] = mapped_column(String(160), nullable=False)
+
+class StudentCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    email: str = Field(min_length=5, max_length=254)
+    roll_number: str = Field(min_length=3, max_length=64, pattern=r'^[A-Za-z0-9_-]+$')
+    department: str = Field(min_length=1, max_length=160)
+    academic_year: str = Field(pattern=r'^20[0-9]{2}$')
+    batch: str = Field(min_length=1, max_length=160)
+
+def record(user, profile, roster):
+    return dict(id=user.id, name=user.display_name, email=user.email,
+                department=profile.department if profile else None,
+                academic_year=profile.academic_year if profile else None,
+                roll_number=roster.roll_number if roster else None,
+                batch=roster.batch if roster else None,
+                is_active=user.is_active, must_change_password=user.must_change_password)
+
+@router.get('')
+def list_students(_admin=Depends(require_roles('admin')), db: Session=Depends(get_db)):
+    rows = db.execute(select(User, StudentProfile, StudentRoster)
+        .outerjoin(StudentProfile, StudentProfile.student_id == User.id)
+        .outerjoin(StudentRoster, StudentRoster.student_id == User.id)
+        .where(User.role == 'student').order_by(User.display_name, User.id))
+    return [record(*row) for row in rows]
+
+@router.post('', status_code=201)
+def create_student(payload: StudentCreate, _admin=Depends(require_roles('admin')),
+                   _csrf=Depends(require_csrf), db: Session=Depends(get_db)):
+    try:
+        email = normalize_institutional_email(payload.email)
+    except InstitutionalEmailError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    roll = payload.roll_number.upper()
+    if db.scalar(select(User.id).where(User.email == email)) or db.scalar(select(StudentRoster.student_id).where(StudentRoster.roll_number == roll)):
+        raise HTTPException(409, 'Email or roll number already exists.')
+    try:
+        user = User(email=email, display_name=payload.name, role='student',
+                    password_hash=hash_password(roll), is_active=True, must_change_password=True)
+        db.add(user)
+        db.flush()
+        profile = StudentProfile(student_id=user.id, department=payload.department, academic_year=payload.academic_year)
+        roster = StudentRoster(student_id=user.id, roll_number=roll, batch=payload.batch)
+        db.add_all([profile, roster])
+        db.commit()
+        return record(user, profile, roster)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Email or roll number already exists.') from exc
