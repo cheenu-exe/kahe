@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import String, ForeignKey, select
 from sqlalchemy.orm import Mapped, mapped_column, Session
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+import logging
+from sqlalchemy import inspect
 from app.database import Base, get_db
 from app.models.auth import User
 from app.models.participation import StudentProfile
@@ -132,22 +134,28 @@ def account_actions(payload: AccountAction, _admin=Depends(require_roles('admin'
         roster = db.get(StudentRoster, user.id)
         if not roster or roster.roll_number != rolls[user.id]:
             raise HTTPException(400, 'Every selected roll number must match exactly.')
-    if payload.action == 'delete':
-        for model in (EvidenceSubmission, VerifiedParticipation):
-            if db.scalar(select(model.id).where(model.student_id.in_(ids)).limit(1)) is not None:
-                raise HTTPException(409, 'Academic records exist. Deactivate these accounts instead.')
     try:
+        if payload.action == 'delete':
+            inspector = inspect(db.connection())
+            for model in (EvidenceSubmission, VerifiedParticipation):
+                if inspector.has_table(model.__tablename__) and db.scalar(select(model.id).where(model.student_id.in_(ids)).limit(1)) is not None:
+                    raise HTTPException(409, 'Academic records exist. Deactivate these accounts instead.')
         db.execute(delete(AuthSession).where(AuthSession.user_id.in_(ids)))
         if payload.action in ('activate', 'deactivate'):
             for user in users:
                 user.is_active = payload.action == 'activate'
         else:
             for model in (SavedHackathon, StudentRoster, StudentProfile):
-                db.execute(delete(model).where(model.student_id.in_(ids)))
+                if inspector.has_table(model.__tablename__):
+                    db.execute(delete(model).where(model.student_id.in_(ids)))
             for user in users:
                 db.delete(user)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, 'Related records prevent deletion. Deactivate instead.') from exc
+    except SQLAlchemyError as exc:
+        db.rollback()
+        logging.getLogger(__name__).exception('Student account action failed')
+        raise HTTPException(500, 'Database account action failed. Check backend logs and schema.') from exc
     return {'affected': len(ids), 'action': payload.action}
