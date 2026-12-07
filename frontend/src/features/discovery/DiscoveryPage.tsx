@@ -1,14 +1,18 @@
 import { FallbackPoster } from './FallbackPoster';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, CalendarDays, Clock3, MapPin, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpRight, CalendarDays, Clock3, MapPin, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
 import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, type DistrictMatch } from './districts';
 import './discovery.css';
+import { AdvancedFilters, LayoutPicker } from './DiscoveryControls';
+import { defaultAdvancedFilters, matchesAdvanced, sortEvents, type AdvancedValues } from './advancedFilters';
 import { DiscoverySkeleton, shouldShowDiscoverySkeleton } from './DiscoverySkeleton';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
 type Hackathon = { source_platforms?: string[]; source_ids?: string[]; source_links?: {platform:string;url:string}[]; poster_urls?: string[]; banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
 const platforms = ['Devfolio', 'Unstop', 'Devpost', 'MLH', 'HackerEarth', 'Hack2Skill', 'Devnovate'];
-const ALL_DISTRICTS_LABEL = 'All districts';
+let savedAdvanced = defaultAdvancedFilters();
+let savedLayout = 'grid';
+try { if(typeof window !== 'undefined' && window.localStorage.getItem('kahe-discovery-layout')==='list') savedLayout='list'; } catch { /* Storage unavailable. */ }
 // Keep discovery controls while navigating between the list and event details.
 type DiscoveryFilters = { search: string; platform: string; mode: string; districtFilter: string; page: number };
 const EVENTS_PER_PAGE = 12;
@@ -210,15 +214,16 @@ export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: {
 }
 export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) => void }) {
   const [events, setEvents] = useState<Hackathon[]>(() => getLiveDiscoverySnapshot()?.events ?? []); const [platformCounts, setPlatformCounts] = useState<Record<string, number>>(() => discoveryCache?.platformCounts ?? {}); const [generatedAt, setGeneratedAt] = useState<string | null>(() => discoveryCache?.generatedAt ?? null); const [connected, setConnected] = useState<boolean | null>(() => discoveryCache?.connected ?? null); const [loading, setLoading] = useState(() => isDiscoveryRefreshing() || discoveryCache === null); const [error, setError] = useState(''); const [progress, setProgress] = useState(() => discoveryProgress); const [search, setSearch] = useState(() => discoveryFilters.search); const [platform, setPlatform] = useState(() => discoveryFilters.platform); const [mode, setMode] = useState(() => discoveryFilters.mode); const [districtFilter, setDistrictFilter] = useState(() => discoveryFilters.districtFilter); const [page, setPage] = useState(() => discoveryFilters.page);
-  const [layout,setLayout] = useState("grid");
+  const [layout,setLayout] = useState(savedLayout);
+  const [advanced,setAdvanced] = useState<AdvancedValues>(savedAdvanced);
+  const [filtersOpen,setFiltersOpen] = useState(false);
+  const changeLayout=(value:string)=>{savedLayout=value;setLayout(value);try{window.localStorage.setItem('kahe-discovery-layout',value);}catch{/* Storage unavailable. */}};
   const [failedUrls,setFailedUrls] = useState<ReadonlySet<string>>(()=>new Set());
   const markPosterFailed = useCallback((url:string)=>setFailedUrls(old=>old.has(url)?old:new Set([...old,url])),[]);
   const goToPage = (value: number) => { const next = Math.max(1, value); discoveryFilters.page = next; setPage(next); };
   const updateSearch = (value: string) => { discoveryFilters.search = value; setSearch(value); goToPage(1); };
-  const updatePlatform = (value: string) => { discoveryFilters.platform = value; setPlatform(value); goToPage(1); };
-  const updateMode = (value: string) => { discoveryFilters.mode = value; setMode(value); goToPage(1); };
-  const updateDistrict = (value: string) => { discoveryFilters.districtFilter = value; setDistrictFilter(value); goToPage(1); };
-  const clearFilters = () => { discoveryFilters = { search: '', platform: 'All platforms', mode: 'All modes', districtFilter: ALL_DISTRICTS, page: 1 }; setSearch(''); setPlatform('All platforms'); setMode('All modes'); setDistrictFilter(ALL_DISTRICTS); setPage(1); };
+  const applyFilters = (value: AdvancedValues) => {savedAdvanced=value;setAdvanced(value);discoveryFilters.platform=value.platform;setPlatform(value.platform);discoveryFilters.mode=value.mode;setMode(value.mode);discoveryFilters.districtFilter=value.district;setDistrictFilter(value.district);goToPage(1);setFiltersOpen(false);};
+  const clearFilters = () => {updateSearch('');applyFilters(defaultAdvancedFilters());};
   const applySnapshot = useCallback((snapshot: DiscoveryCache) => {
     setEvents(snapshot.events); setPlatformCounts(snapshot.platformCounts); setGeneratedAt(snapshot.generatedAt); setConnected(snapshot.connected);
   },[]);
@@ -242,23 +247,24 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     return ()=>{for(const [name,handler] of listeners)window.removeEventListener(name,handler);};
   },[load,applySnapshot]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
-  const filtered = useMemo(() => deduplicateEvents(events).filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${sourcePlatforms(event).join(' ')} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && !sourcePlatforms(event).some(p=>p.toLowerCase()===platform.toLowerCase())) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
+  const filtered = useMemo(() => deduplicateEvents(events).filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${sourcePlatforms(event).join(' ')} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && !sourcePlatforms(event).some(p=>p.toLowerCase()===platform.toLowerCase())) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return (districtFilter.startsWith('location:') ? location.toLowerCase()===districtFilter.slice(9) : matchesDistrictFilter(location, districtFilter)) && matchesAdvanced(event,advanced); }), [districtFilter, events, mode, platform, search,advanced]);
   // Stable partition after filters, before pagination. Never drop events or alter totals.
   const ordered = useMemo(()=>{
+    if(advanced.sort!=='Default') return sortEvents(filtered,advanced.sort);
     const withPoster: Hackathon[] = [], withoutPoster: Hackathon[] = [];
     for(const event of filtered) {
       (posterCandidates(event).some(url=>!failedUrls.has(url))?withPoster:withoutPoster).push(event);
     }
     return [...withPoster,...withoutPoster];
-  },[filtered,failedUrls]);
+  },[filtered,failedUrls,advanced.sort]);
   const pageCount = Math.max(1, Math.ceil(ordered.length / EVENTS_PER_PAGE));
   const currentPage = Math.min(page, pageCount);
   useEffect(() => { if (page > pageCount) goToPage(pageCount); }, [page, pageCount]);
   const pageEvents = ordered.slice((currentPage - 1) * EVENTS_PER_PAGE, currentPage * EVENTS_PER_PAGE);
   const countsLabel = platforms.map(name => `${name}: ${platformCounts[name.toLowerCase()] || 0}`).join(' · ');
-  return <div className="discovery-page"><section className="discovery-toolbar panel"><div className="discovery-intro"><div className={`connection-pill ${connected ? 'connected' : connected === false ? 'disconnected' : 'checking'}`}>{connected ? <Wifi size={14}/> : <WifiOff size={14}/>} {connected ? 'Scraper connected' : connected === false ? 'Scraper unavailable' : 'Checking scraper'}</div><p>Live opportunities aggregated from public hackathon listings. Discovery does not confirm student registration.</p></div><button className="button-secondary refresh-button" onClick={() => {if(!isDiscoveryRefreshing())void load(true);}} disabled={loading}><RefreshCw size={15} className={loading ? 'spin' : ''}/>{loading ? 'Refreshing…' : 'Refresh events'}</button>
-    <div className="discovery-filters"><label className="discovery-search"><Search size={15}/><input aria-label="Search hackathons" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search by event, platform, or location"/></label><select aria-label="Filter by platform" value={platform} onChange={event => updatePlatform(event.target.value)}><option>All platforms</option>{platforms.map(name => <option key={name}>{name}</option>)}</select><select aria-label="Filter by mode" value={mode} onChange={event => updateMode(event.target.value)}><option>All modes</option><option>Online</option><option>On-campus</option><option>Hybrid</option></select><select aria-label="Filter by district" value={districtFilter} onChange={event => updateDistrict(event.target.value)}><option value={ALL_DISTRICTS}>{ALL_DISTRICTS_LABEL}</option>{districtOptions.map(([key, district]) => <option key={key} value={key}>{district.district}, {district.state}</option>)}</select></div>
-    <div className="ws-layout-controls"><label>Layout <select value={layout} onChange={e=>setLayout(e.target.value)}><option value="grid">Grid View</option><option value="list">List View</option></select></label></div><div className="discovery-meta"><span>{loading && events.length === 0 ? 'Loading events…' : `${filtered.length} of ${events.length} events · page ${currentPage} of ${pageCount}`}</span>{generatedAt && <span>Updated {formatDate(generatedAt)}</span>}</div></section>
+  return <div className="discovery-page"><section className="discovery-toolbar panel"><div className="discovery-intro"><div className={`connection-pill ${connected ? 'connected' : connected === false ? 'disconnected' : 'checking'}`}>{connected ? <Wifi size={14}/> : <WifiOff size={14}/>} {connected ? 'Scraper connected' : connected === false ? 'Scraper unavailable' : 'Checking scraper'}</div><p>Live opportunities aggregated from public hackathon listings. Discovery does not confirm student registration.</p></div><div className="discovery-control-row"><label className="discovery-search"><Search size={15}/><input aria-label="Search hackathons" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search hackathons"/></label><button type="button" className="button-secondary discovery-sort" onClick={()=>setFiltersOpen(true)}><ArrowDownWideNarrow size={16}/> Sort</button><LayoutPicker value={layout} onChange={changeLayout}/><button className="button-secondary refresh-button" onClick={() => {if(!isDiscoveryRefreshing())void load(true);}} disabled={loading}><RefreshCw size={15} className={loading ? 'spin' : ''}/>{loading ? 'Refreshing…' : 'Refresh'}</button></div>
+    {filtersOpen && <AdvancedFilters initial={advanced} platforms={platforms} districts={[...districtOptions.map(([key,district])=>({value:key,label:district.district+', '+district.state})),...Array.from(new Set(events.map(locationTag).filter(location=>location && resolveDistrict(location).status!=='matched'))).sort().map(location=>({value:'location:'+location.toLowerCase(),label:location}))]} onClose={()=>setFiltersOpen(false)} onApply={applyFilters}/>}
+    <div className="discovery-meta"><span>{loading && events.length === 0 ? 'Loading events…' : `${filtered.length} of ${events.length} events · page ${currentPage} of ${pageCount}`}</span>{generatedAt && <span>Updated {formatDate(generatedAt)}</span>}</div></section>
     {error && <div className="discovery-alert" role="alert"><WifiOff size={17}/><div><strong>Live discovery could not be loaded</strong><p>{error}</p>{events.length>0 && <small>Previously loaded results are retained.</small>}</div><button className="button-secondary" onClick={() => void load(true)} disabled={loading}>Retry</button></div>}
     {shouldShowDiscoverySkeleton(loading,events.length) && <DiscoverySkeleton layout={layout} progress={progress}/>}
     {!error && !loading && events.length === 0 && <section className="panel discovery-empty"><CalendarDays size={23}/><strong>The scraper returned no upcoming events</strong><span>The service is responding, but its current source fetches did not produce active event listings. Try refreshing later.</span>{countsLabel && <small>Source counts: {countsLabel}</small>}</section>}

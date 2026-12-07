@@ -1,0 +1,22 @@
+.discovery-page .discovery-control-row{grid-column:1/-1;display:flex;gap:var(--space-2);align-items:center;min-width:0}
+.discovery-control-row .discovery-search{flex:1;min-width:0;height:40px}
+.discovery-control-row .button-secondary{height:40px;white-space:nowrap;flex:none}
+.discovery-control-row .refresh-button{align-self:auto}
+.df-layout{position:relative;flex:none}
+.df-layout-options{position:absolute;top:calc(100% + 6px);right:0;min-width:160px;z-index:20;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-background);padding:var(--space-1)}
+.df-layout-options button{display:flex;align-items:center;gap:var(--space-2);width:100%;padding:var(--space-3);border:0;background:transparent;color:var(--color-text);border-radius:8px;text-align:left;white-space:nowrap}
+.df-layout-options button[aria-pressed=true]{background:var(--color-green-soft);color:var(--color-green-dark)}
+.df-layout-options button svg:last-child{margin-left:auto}
+.df-dialog{width:min(720px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--color-border);border-radius:var(--radius-panel);color:var(--color-text);background:var(--color-background);overflow:hidden}
+.df-dialog[open]{display:flex;flex-direction:column}
+.df-dialog::backdrop{background:var(--color-text);opacity:.22}
+.df-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3);padding:var(--space-5)}
+.df-dialog h2{font-size:24px;margin:0}
+.df-dialog p{font-size:13px;color:var(--color-muted);margin:var(--space-2) 0 0}
+.df-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);padding:var(--space-4) var(--space-5);background:var(--color-surface);overflow-y:auto;min-height:0}
+.df-field{display:grid;gap:var(--space-1);min-width:0;font-size:14px;font-weight:650}
+.df-field select{width:100%;min-width:0;height:42px;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-background);color:var(--color-text);padding:0 var(--space-3);font:inherit;font-size:13px}
+.df-full{grid-column:1/-1}
+.df-dialog footer{padding:var(--space-4) var(--space-5)}
+.df-dialog footer>div{display:flex;justify-content:space-between;gap:var(--space-2)}
+@media(max-width:640px){.discovery-page .discovery-control-row{flex-wrap:wrap}.discovery-control-row .discovery-search{flex:1 0 100%}.df-fields{grid-template-columns:1fr}.df-dialog header,.df-dialog footer{padding:var(--space-3)}.df-dialog h2{font-size:20px}}
