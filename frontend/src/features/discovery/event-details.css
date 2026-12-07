@@ -8,7 +8,7 @@
 .hd-placeholder{min-height:100px;display:grid;place-items:center;padding:var(--space-4);color:var(--color-muted);font-size:14px}
 .hd-tabs{display:flex;gap:var(--space-2);border-bottom:1px solid var(--color-border);padding:0 var(--space-2)}
 .hd-tabs button{border:0;border-bottom:3px solid transparent;background:transparent;color:var(--color-muted);font-size:15px;font-weight:650;padding:var(--space-3) var(--space-5)}
-.hd-tabs button[aria-pressed=true]{color:var(--color-green-dark);border-bottom-color:var(--color-green)}
+.hd-tabs button[aria-selected=true]{color:var(--color-green-dark);border-bottom-color:var(--color-green)}
 .hd-content{display:grid;gap:var(--space-5);min-width:0}
 .hd-section{min-width:0;background:var(--color-background);border:1px solid var(--color-border);border-radius:var(--radius-panel);padding:var(--space-6);overflow-wrap:anywhere}
 .hd-section h2{display:flex;align-items:center;gap:var(--space-3);font-size:22px;line-height:1.3;margin:0 0 var(--space-5);color:var(--color-text)}
@@ -35,3 +35,16 @@
 .hd-tabs button:focus-visible,.hd-resource a:focus-visible{outline:2px solid var(--color-green);outline-offset:2px}
 @media(max-width:1050px){.hd-themes,.hd-prizes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.hd-grid,.hd-themes,.hd-prizes{grid-template-columns:1fr}.hd-section{padding:var(--space-4)}.hd-section h2{font-size:20px}.hd-total{padding:var(--space-4)}}
+
+.hd-tabs{max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--color-border) transparent;overscroll-behavior-inline:contain;padding-bottom:4px}
+.hd-tabs button{flex:0 0 auto;white-space:nowrap;padding:var(--space-3) var(--space-4)}
+.hd-tab-panel{min-width:0;min-height:280px}
+.hd-tab-panel:focus-visible{outline:2px solid var(--color-green);outline-offset:2px}
+.hd-tab-panel .hd-content{animation:hd-reveal var(--motion)}
+@keyframes hd-reveal{from{opacity:.75}to{opacity:1}}
+.hd-theme-context{font-size:15px;line-height:1.65;color:var(--color-muted);margin-bottom:var(--space-4)}
+.hd-theme-context p{margin:0 0 var(--space-2)}
+.hd-theme{min-height:120px}
+.hd-info p{margin:var(--space-1) 0 0;font-size:14px;color:var(--color-muted)}
+@media(max-width:620px){.hd-tabs button{font-size:14px;padding:var(--space-3)}}
+@media(prefers-reduced-motion:reduce){.hd-tab-panel .hd-content{animation:none}}

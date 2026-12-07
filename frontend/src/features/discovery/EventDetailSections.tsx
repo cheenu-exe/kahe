@@ -4,6 +4,10 @@ import { Award, Trophy, Medal, Layers, FileText, CalendarDays, MapPin, Users, Gr
 export type Prize = { label: string; amount: string };
 type Resource = { label: string; url: string };
 export const httpUrl = (raw?: string | null) => { try { const u = new URL(raw || ''); return ['http:', 'https:'].includes(u.protocol) ? u.href : null; } catch { return null; } };
+export function isThemeName(value: string) {
+  const name = value.split(/\s+·\s+|:\s+|\s+–\s+/)[0].trim();
+  return !!name && name.length <= 75 && name.split(/\s+/).length <= 9 && !/[.!?;:]$/.test(name) && !/^(this|these|there|participants?|teams?|we|you|the event|the hackathon|our|each|all participants)\b/i.test(name) && !/\b(?:may also|will receive|can choose|features|including|empowering|submitting|are encouraged)\b/i.test(name);
+}
 export function parseDescription(description?: string | null, tags?: string[]) {
   const groups: Record<string, string[]> = {};
   const prizes: Prize[] = [];
@@ -26,9 +30,10 @@ export function parseDescription(description?: string | null, tags?: string[]) {
     const amount = clean.match(/(?:₹|INR\s*|Rs\.?\s*|\$|€|£)\s*[\d,]+(?:\.\d+)?(?:\s*(?:lakh|lac|k))?/i);
     const rank = clean.match(/\b(?:first runner[- ]?up|second runner[- ]?up|[12](?:st|nd) runner[- ]?up|(?:first|second|third|1st|2nd|3rd) (?:prize|place)|winner|custom (?:problem statements?|ps)(?: winners?)?|special category|track prize)\b/i);
     if (amount && rank && clean.length < 150) { const label = clean.slice(0, amount.index).replace(/[\s:·–-]+$/, '') || rank[0]; if (!prizes.some(p => p.label.toLowerCase() === label.toLowerCase() && p.amount === amount[0])) prizes.push({label, amount: amount[0]}); continue; }
+    if (section === 'Themes' && !isThemeName(clean)) { add('Theme context', clean); continue; }
     add(section, clean);
   }
-  for (const tag of tags || []) if (typeof tag === 'string' && tag.trim()) add('Themes', tag.trim());
+  for (const tag of tags || []) if (typeof tag === 'string' && isThemeName(tag.trim())) add('Themes', tag.trim());
   return { groups, prizes, resources };
 }
 function iconFor(label: string): LucideIcon {
@@ -38,7 +43,7 @@ function iconFor(label: string): LucideIcon {
   if (/blockchain|network/.test(s)) return Network;
   if (/health|medical/.test(s)) return HeartPulse;
   if (/fintech|finance|fee|wallet/.test(s)) return Wallet;
-  if (/edtech|education|eligib|academic|mentor/.test(s)) return GraduationCap;
+  if (/edu?tech|education|eligib|academic|mentor/.test(s)) return GraduationCap;
   if (/game/.test(s)) return Gamepad2;
   if (/ar\/vr|virtual reality|augmented reality/.test(s)) return Glasses;
   if (/logistic|supply chain/.test(s)) return Truck;
@@ -80,12 +85,12 @@ export function PrizeDistribution({total, prizes, notes}: {total?: string|null; 
     {notes.length > 0 && <div className="hd-notes"><h3>Prize Information</h3><ParticipantBenefits items={notes}/></div>}
   </InformationSection>;
 }
-export function ParticipantBenefits({items}: {items: string[]}) { return <div className="hd-grid">{items.map(item=>{ const Icon = iconFor(item); return <div className="hd-info" key={item}>{Icon === Layers ? <CheckCircle size={20}/> : <Icon size={20}/>}<span>{item}</span></div>; })}</div>; }
+export function ParticipantBenefits({items}: {items: string[]}) { return <div className="hd-grid">{items.map(item=>{ const Icon = iconFor(item); return <div className="hd-info" key={item}>{Icon === Layers ? <CheckCircle size={20}/> : <Icon size={20}/>}<div><h3>{item.split(/:\s+|\s+·\s+/)[0]}</h3>{item.split(/:\s+|\s+·\s+/).length > 1 && <p>{item.split(/:\s+|\s+·\s+/).slice(1).join(' · ')}</p>}</div></div>; })}</div>; }
 export function ThemeCard({theme}: {theme: string}) {
   const [name,...rest] = theme.split(/\s+·\s+|:\s+|\s+–\s+/);
   const Icon = iconFor(name);
   return <article className="hd-theme"><span className="hd-icon"><Icon size={26}/></span><h3>{name}</h3>{rest.length>0 && <p>{rest.join(' · ')}</p>}</article>;
 }
-export function ThemesGrid({themes}: {themes:string[]}) { return <InformationSection title="Themes & Domains" icon={Layers}>{themes.length ? <div className="hd-grid hd-themes">{themes.map(theme=><ThemeCard key={theme} theme={theme}/>)}</div> : <p className="hd-muted">Themes not listed by the source.</p>}</InformationSection>; }
+export function ThemesGrid({themes, context = []}: {themes:string[]; context?:string[]}) { return <InformationSection title="Themes & Domains" icon={Layers}>{context.length > 0 && <div className="hd-theme-context">{context.map(line=><p key={line}>{line}</p>)}</div>}{themes.length ? <div className="hd-grid hd-themes">{themes.map(theme=><ThemeCard key={theme} theme={theme}/>)}</div> : <p className="hd-muted">Themes not listed by the source.</p>}</InformationSection>; }
 export function EventResources({resources}: {resources: Resource[]}) { return resources.length ? <InformationSection title="Event Resources" icon={FileText}><div className="hd-grid">{resources.map(r=>{const Icon = iconFor(r.label); return <div className="hd-resource" key={r.url}><span className="hd-icon"><Icon size={20}/></span><h3>{r.label}</h3><a className="button-secondary" href={r.url} target="_blank" rel="noopener noreferrer">Open resource <ExternalLink size={15}/></a></div>;})}</div></InformationSection> : null; }
 export function AdditionalInformation({groups}: {groups: Array<[string,string[]]>}) { return <>{groups.map(([name,items])=><InformationSection key={name} title={name} icon={iconFor(name)}><ParticipantBenefits items={items}/></InformationSection>)}</>; }
