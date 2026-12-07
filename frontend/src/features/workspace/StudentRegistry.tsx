@@ -2,6 +2,15 @@ import { Eye, MoreHorizontal, UserMinus, UserCheck, Trash2 } from 'lucide-react'
 import './student-actions.css';
 import { useEffect, useState, type FormEvent } from 'react';
 
+async function readResponse(r:Response) {
+ const raw=await r.text();
+ let data;
+ try{data=JSON.parse(raw);}catch{throw new Error('Server returned an invalid response (HTTP '+r.status+'). Refresh the registry before retrying.');}
+ if(!r.ok)throw new Error(typeof data?.detail==='string'?data.detail:'Request failed (HTTP '+r.status+').');
+ if(!data || typeof data!=='object')throw new Error('Unexpected server response.');
+ return data;
+}
+
 const empty = {name:'',roll_number:'',email:'',department:'',academic_year:'',batch:''};
 type Student = {id:number; name:string; email:string; roll_number:string|null; department:string|null; academic_year:string|null; batch:string|null; is_active:boolean; must_change_password:boolean};
 const fields = [['name','Student name'],['roll_number','Roll number'],['email','College email'],['department','Department'],['academic_year','Graduation year'],['batch','Batch']] as const;
@@ -18,7 +27,7 @@ export function StudentRegistry({onImport,admin}:{onImport:()=>void;admin:boolea
  function openMenu(student:Student,x:number,y:number){setMenu({student,x:Math.max(8,Math.min(x,window.innerWidth-218)),y:Math.max(8,Math.min(y,window.innerHeight-152))});}
  function begin(kind:'activate'|'deactivate'|'delete',students:Student[]){setMenu(null);setTyped({});setKeyword('');setActionError('');setAction({kind,students});}
  const valid=!!action&&keyword==='CONFIRM'&&action.students.every(s=>!!s.roll_number&&typed[s.id]===s.roll_number);
- async function apply(e:FormEvent){e.preventDefault();if(!action||!valid||actionBusy)return;setActionBusy(true);setActionError('');try{const csrf=document.cookie.split('; ').find(x=>x.startsWith('kahe_csrf='))?.slice('kahe_csrf='.length)||'';const r=await fetch('/api/students/actions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)},body:JSON.stringify({action:action.kind,students:action.students.map(s=>({id:s.id,roll_number:typed[s.id]})),confirmation:keyword})});const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'Account action failed.');setAction(null);setChecked([]);setNotice(d.affected+' account(s) '+(action.kind==='delete'?'deleted':action.kind==='activate'?'activated':'deactivated')+'.');await load();}catch(e){setActionError(e instanceof Error?e.message:'Account action failed.');}finally{setActionBusy(false);}}
+ async function apply(e:FormEvent){e.preventDefault();if(!action||!valid||actionBusy)return;setActionBusy(true);setActionError('');try{const csrf=document.cookie.split('; ').find(x=>x.startsWith('kahe_csrf='))?.slice('kahe_csrf='.length)||'';const r=await fetch('/api/students/actions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)},body:JSON.stringify({action:action.kind,students:action.students.map(s=>({id:s.id,roll_number:typed[s.id]})),confirmation:keyword})});const d=await readResponse(r);if(d.action!==action.kind||typeof d.affected!=='number')throw new Error('Account action result could not be confirmed. Refresh before retrying.');setAction(null);setChecked([]);setNotice(d.affected+' account(s) '+(action.kind==='delete'?'deleted':action.kind==='activate'?'activated':'deactivated')+'.');await load();}catch(e){setActionError(e instanceof Error?e.message:'Account action failed.');}finally{setActionBusy(false);}}
  const [selected,setSelected]=useState<Student|null>(null);
  const [rows,setRows]=useState<Student[]>([]);
  const [form,setForm]=useState(empty);
@@ -39,7 +48,7 @@ export function StudentRegistry({onImport,admin}:{onImport:()=>void;admin:boolea
   try{
    const csrf=document.cookie.split('; ').find(x=>x.startsWith('kahe_csrf='))?.slice('kahe_csrf='.length);
    const r=await fetch('/api/students',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf||'')},body:JSON.stringify({...form,roll_number:form.roll_number.trim().toUpperCase()})});
-   const data=await r.json();
+   const data=await readResponse(r);
    if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Check the student details and try again.');
    setRows(old=>[...old,data].sort((a,b)=>a.name.localeCompare(b.name)));setForm(empty);setAdding(false);setNotice('Student account created successfully.');
   }catch(e){setError(e instanceof Error?e.message:'Account creation failed.');}finally{setBusy(false);}
@@ -76,7 +85,7 @@ function StudentOverview({student,onBack,onRemoved}:{student:Student;onBack:()=>
   e.preventDefault();if(!canRemove)return;setBusy(true);setError('');
   try{const csrf=document.cookie.split('; ').find(x=>x.startsWith('kahe_csrf='))?.slice('kahe_csrf='.length)||'';
    const r=await fetch('/api/students/'+s.id+'/remove',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':decodeURIComponent(csrf)},body:JSON.stringify({roll_number:roll,confirmation})});
-   if(!r.ok){const d=await r.json();throw new Error(typeof d.detail==='string'?d.detail:'Unable to remove student.');}onRemoved();
+   const d=await readResponse(r);if(d.removed!==true)throw new Error('Removal could not be confirmed. Refresh before retrying.');onRemoved();
   }catch(e){setError(e instanceof Error?e.message:'Unable to remove student.');}finally{setBusy(false);}
  }
  return <div className="ws-stack"><div className="ws-toolbar"><button className="button-secondary" onClick={onBack}>← Student registry</button></div>
