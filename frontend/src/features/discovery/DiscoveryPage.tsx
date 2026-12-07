@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Clock3, MapPin, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
 import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, type DistrictMatch } from './districts';
 import './discovery.css';
+import { EventPoster } from './EventPoster';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
 type Hackathon = { source_platforms?: string[]; source_ids?: string[]; source_links?: {platform:string;url:string}[]; poster_urls?: string[]; banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
@@ -177,15 +178,7 @@ function posterCandidates(event: Hackathon): string[] {
 export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: { event: Hackathon; onViewDetails: (id: string) => void; failedUrls?: ReadonlySet<string>; onPosterError?: (url:string)=>void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
   const location = locationTag(event) || (mode === 'Online' ? '' : 'Location to be announced');
-  const [localFailures,setLocalFailures] = useState<ReadonlySet<string>>(()=>new Set());
-  const failures = failedUrls ?? localFailures;
-  const candidates = posterCandidates(event);
-  const poster = candidates.find(url=>!failures.has(url));
-  const handlePosterError = (url:string) => {
-    if(onPosterError) onPosterError(url);
-    else setLocalFailures(old=>new Set([...old,url]));
-  };
-  return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <div className="event-poster">{candidates.length ? "Source image could not load" : "Source poster unavailable"}</div>}
+  return <article className="panel event-card"><EventPoster event={event} failedUrls={failedUrls} onPosterError={onPosterError}/>
     <div className="event-card-top"><span className="platform-label">{sourcePlatforms(event).join(' · ') || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>
