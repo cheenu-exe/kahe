@@ -29,37 +29,42 @@ function Card({ title, rows }: { title: string; rows: Array<[string, string | nu
   return filled.length ? <section className="panel detail-panel"><h2>{title}</h2><dl>{filled.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section> : null;
 }
 
-const SECTION_NAMES = ['Event Overview','About the Event','Event Timeline','Prize Pool','Prize Distribution','Additional Rewards','Themes & Domains','Open Innovation','Participant Benefits','Registration Information','Eligibility','Rules and Guidelines','Resources','Contact Information'];
 function StructuredDescription({ description, tags }: { description?: string | null; tags?: string[] }) {
-  const sections: { title: string; lines: string[] }[] = [{ title: 'About the Event', lines: [] }];
-  for (const raw of (description || '').replace(/\r\n?/g, '\n').split('\n')) {
-    const line = raw.trim();
-    const heading = line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim();
-    const title = SECTION_NAMES.find(name => name.toLowerCase() === heading.toLowerCase());
-    if (title) sections.push({ title, lines: [] });
-    else if (line && !/^\|?[\s:|-]+\|?$/.test(line)) sections[sections.length - 1].lines.push(line);
+  const groups: Record<string,string[]> = {};
+  const prizes: {label:string; amount:string}[] = [];
+  const resources: {label:string; url:string}[] = [];
+  const add = (key:string,line:string) => { const list = groups[key] ||= []; if (!list.includes(line)) list.push(line); };
+  let section = 'About the Event';
+  for (const raw of (description || '').split(/\r?\n/)) {
+    const line = raw.trim().replace(/^#{1,6}\s+|^[-*]\s+|^\d+\.\s+/,'').replace(/\*\*/g,'').trim();
+    if (!line || /^[|:\s-]+$/.test(line)) continue;
+    const heading = line.replace(/:$/,'').toLowerCase();
+    if (/^(about( the| this)? event|about|overview|event overview)$/.test(heading)) { section='About the Event'; continue; }
+    if (/^(prizes?( pool| distribution| and rewards)?|rewards|additional rewards)$/.test(heading)) { section='Prize Information'; continue; }
+    if (/^(themes?( & domains| and domains)?|themes & challenges|domains|tracks|themes and challenges)$/.test(heading)) { section='Themes & Domains'; continue; }
+    if (/^(participant benefits|what participants get|what you get|benefits|perks)$/.test(heading)) { section='What Participants Get'; continue; }
+    if (/^(open innovation|event timeline|schedule|registration information|eligibility|rules and guidelines|contact information|contact|resources|event resources)$/.test(heading)) { section=line.replace(/:$/,''); continue; }
+    const url = httpUrl(line.match(/https?:\/\/[^\s|)]+/)?.[0]);
+    if (url) { resources.push({label:line.split(url)[0].replace(/[|:[\]]/g,'').trim() || 'Event resource',url}); continue; }
+    const amount = line.match(/(?:₹|INR\s*|Rs\.?\s*)[\d,]+(?:\.\d+)?(?:\s*(?:lakh|lac|k))?/i);
+    const rank = line.match(/\b(?:first runner[- ]?up|second runner[- ]?up|[12](?:st|nd) runner[- ]?up|winner|custom (?:problem statements?|ps)(?: winners?)?)\b/i);
+    if (amount && rank && line.length < 130) { if (!prizes.some(p=>p.label.toLowerCase()===rank[0].toLowerCase())) prizes.push({label:rank[0],amount:amount[0]}); continue; }
+    if (/^(?:position|resource|field)\s*\|/i.test(line.replace(/^\|\s*/,''))) continue;
+    if (section==='Themes & Domains' && (line.length>65 || /[.!?]$/.test(line))) section='Additional Information';
+    if (section==='Prize Information' && !amount) section='Additional Information';
+    add(section,line.replace(/^\|\s*|\s*\|$/g,'').replace(/\s*\|\s*/g,' · '));
   }
-  if (!sections.some(s => s.title === 'Themes & Domains') && tags?.length) sections.push({title:'Themes & Domains',lines:tags});
-  const clean = (line: string) => line.replace(/^[-*]\s+|^\d+\.\s+/, '').replace(/\*\*/g, '');
-  const cells = (line: string) => line.split('|').map(s => s.trim()).filter(Boolean);
-  return <div className="event-editorial">{sections.filter(s => s.lines.length).map((section,index) => {
-    const prize = section.title === 'Prize Pool' || section.title === 'Prize Distribution';
-    const themes = section.title === 'Themes & Domains';
-    const benefits = section.title === 'Participant Benefits' || section.title === 'Additional Rewards';
-    const resources = section.title === 'Resources';
-    const lines = section.lines.filter(line => !/^\|\s*(Position|Resource)\s*\|/i.test(line));
-    return <section className="event-editorial-section" key={index}><h2>{section.title}</h2>
-      <div className={prize ? 'event-prize-grid' : themes ? 'event-theme-grid' : benefits ? 'event-benefit-grid' : resources ? 'event-resource-grid' : 'event-copy'}>
-      {lines.map((raw,i) => {
-        const line = clean(raw); const columns = cells(line);
-        if (prize) return <div className="event-prize-tile" key={i}><Trophy size={18}/><strong>{columns.length > 1 ? columns[1] : line}</strong>{columns.length > 1 && <small>{columns[0]}</small>}</div>;
-        if (themes) return <div className="event-theme-tile" key={i}><Layers size={18}/><span>{line}</span></div>;
-        if (benefits) return <div className="event-benefit" key={i}><CheckCircle size={16}/><span>{line}</span></div>;
-        if (resources) { const url = httpUrl(line.match(/https?:\/\/[^\s|)]+/)?.[0]); return <div className="event-resource" key={i}><FileText size={18}/>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{columns.length > 1 ? columns[0] : line}<ArrowUpRight size={14}/></a> : <span>{line}</span>}</div>; }
-        return <p key={i}>{columns.length > 1 ? columns.join(' · ') : line}</p>;
-      })}
-      </div></section>;
-  })}{!description?.trim() && <p>No description was provided by the source.</p>}</div>;
+  for (const tag of tags || []) if (tag.length<=65) add('Themes & Domains',tag);
+  const order=['About the Event','Prize Distribution','Themes & Domains','What Participants Get'];
+  const copy=(name:string)=><section className="event-editorial-section" key={name}><h2>{name}</h2><div className="event-copy">{groups[name].map((line,i)=><p key={i}>{line}</p>)}</div></section>;
+  return <div className="event-editorial">
+    {groups['About the Event'] ? copy('About the Event') : null}
+    {prizes.length>0 && <section className="event-editorial-section"><h2>Prize Distribution</h2><div className="event-prize-grid">{prizes.map(p=><div className="event-prize-tile" key={p.label}><Trophy size={18}/><strong>{p.amount}</strong><small>{p.label}</small></div>)}</div></section>}
+    {groups['Themes & Domains']?.length>0 && <section className="event-editorial-section"><h2>Themes & Domains</h2><div className="event-theme-grid">{groups['Themes & Domains'].map(t=><div className="event-theme-tile" key={t}><Layers size={18}/><span>{t}</span></div>)}</div></section>}
+    {groups['What Participants Get']?.length>0 && <section className="event-editorial-section"><h2>What Participants Get</h2><div className="event-benefit-grid">{groups['What Participants Get'].map(t=><div className="event-benefit" key={t}><CheckCircle size={16}/><span>{t}</span></div>)}</div></section>}
+    {Object.keys(groups).filter(k=>!order.includes(k)).map(copy)}
+    {resources.length>0 && <section className="event-editorial-section"><h2>Event Resources</h2><div className="event-resource-grid">{resources.map((r,i)=><div className="event-resource" key={i}><FileText size={18}/><a href={r.url} target="_blank" rel="noopener noreferrer">{r.label}<ArrowUpRight size={14}/></a></div>)}</div></section>}
+  </div>;
 }
 
 export function EventDetails({ event }: { event: HackathonDetail }) {
@@ -88,16 +93,11 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
-    <div className="detail-cards">
-      <Card title="When and where" rows={[['Event dates', eventDates || 'Dates not listed'], ...(showLocation ? [['Location', event.location || 'Location to be announced'] as [string, string | null | undefined]] : []), ['Mode', mode]]}/>
-      <Card title="Who can join" rows={[['Team size', event.team_size], ['Eligibility', event.eligibility], ['Organizer', event.organizer]]}/>
-      <Card title="Registration" rows={[['Opens', opens], ['Closes', closes]]}/>
-      <Card title="Prize pool" rows={[['Total', event.prize_pool_text]]}/>
-    </div>
+    {poster && failedPoster !== poster ? <img className="event-poster" style={{maxHeight:220,objectFit:"contain"}} src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
     <StructuredDescription description={event.description_text} tags={event.tags}/>
+    <Card title="Registration & eligibility" rows={[['Team size',event.team_size],['Eligibility',event.eligibility],['Opens',opens],['Closes',closes]]}/>
   </>;
 }
 
