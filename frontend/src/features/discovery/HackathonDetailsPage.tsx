@@ -1,9 +1,10 @@
+import { fallbackPosterCandidates, isFallbackPoster } from './fallbackPosters';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Trophy, CheckCircle, Layers, FileText, CalendarDays, MapPin } from 'lucide-react';
 import './discovery.css';
 
 type HackathonDetail = {
-  poster_url?: string | null; banner_url?: string | null;
+  poster_url?: string | null; banner_url?: string | null; poster_urls?: string[];
   title?: string; platform?: string; mode?: string; location?: string | null;
   event_start_date?: string | null; event_end_date?: string | null;
   registration_start?: string | null; registration_deadline?: string | null;
@@ -68,8 +69,8 @@ function StructuredDescription({ description, tags }: { description?: string | n
 }
 
 export function EventDetails({ event }: { event: HackathonDetail }) {
-  const poster = httpUrl(event.poster_url) || httpUrl(event.banner_url);
-  const [failedPoster,setFailedPoster] = useState<string|null>(null);
+  const [failedPosters,setFailedPosters] = useState<ReadonlySet<string>>(()=>new Set());
+  const poster = [...new Set([httpUrl(event.poster_url), httpUrl(event.banner_url), ...(event.poster_urls || []).map(httpUrl), ...fallbackPosterCandidates(event.title)])].find((url): url is string => Boolean(url && !failedPosters.has(url)));
   const state = registrationState(event);
   const eventUrl = httpUrl(event.event_url) || httpUrl(event.url);
   const registerUrl = httpUrl(event.registration_url);
@@ -93,7 +94,8 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    {poster && failedPoster !== poster ? <img className="event-poster" style={{maxHeight:220,objectFit:"contain"}} src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+    {poster ? <img className="event-poster" style={{maxHeight:220,objectFit:"contain"}} src={poster} alt={isFallbackPoster(poster) ? "Illustrative hackathon image (not official poster)" : `${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPosters(old=>new Set([...old,poster]))}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+    {poster && isFallbackPoster(poster) && <small>Illustrative image — not the official event poster</small>}
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
     <StructuredDescription description={event.description_text} tags={event.tags}/>
