@@ -1,0 +1,14 @@
+.discovery-skeleton-card{min-width:0}
+.discovery-skeleton-poster{background:var(--color-border)}
+.discovery-skeleton-copy{display:grid;gap:var(--space-2);padding:var(--space-3);background:var(--color-surface);border-radius:var(--radius-card);align-content:start;min-width:0;flex:1}
+.discovery-skeleton-title,.discovery-skeleton-detail{background:var(--color-border);border-radius:var(--radius-pill);height:12px;width:74%}
+.discovery-skeleton-detail{height:8px;width:48%}
+.discovery-shimmer{position:relative;overflow:hidden}
+.discovery-shimmer::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent,var(--color-background),transparent);opacity:.45;transform:translateX(-100%);animation:discovery-skeleton-shimmer 1.8s ease-in-out infinite}
+@keyframes discovery-skeleton-shimmer{to{transform:translateX(100%)}}
+.discovery-loading-status{padding:var(--space-4);display:grid;gap:var(--space-2);min-width:0;background:var(--color-background)}
+.discovery-loading-status strong{font-size:14px;color:var(--color-text)}
+.discovery-loading-status span{font-size:13px;color:var(--color-muted)}
+.event-grid.list-view .discovery-skeleton-copy{align-self:stretch;grid-column:2;grid-row:1/5}
+@media(max-width:640px){.event-grid.list-view .discovery-skeleton-copy{grid-column:auto;grid-row:auto}}
+@media(prefers-reduced-motion:reduce){.discovery-shimmer::after{animation:none;display:none}.refresh-button .spin{animation:none}}
