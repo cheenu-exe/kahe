@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Clock3, MapPin, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
 import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, type DistrictMatch } from './districts';
 import './discovery.css';
+import { DiscoverySkeleton, shouldShowDiscoverySkeleton } from './DiscoverySkeleton';
 
 type PrizePool = { total_prize_pool: number | null; distribution: Array<{ position: string; amount: number | null }> };
 type Hackathon = { source_platforms?: string[]; source_ids?: string[]; source_links?: {platform:string;url:string}[]; poster_urls?: string[]; banner_url?: string | null; poster_url?: string | null; organizer?: string | null; id: string; title: string; platform: string; mode: string; location?: string | null; venue?: string | null; address?: string | null; city?: string | null; state?: string | null; country?: string | null; start_date?: string | null; end_date?: string | null; registration_end?: string | null; registration_start?: string | null; url: string; registration_url?: string | null; prize_pool?: PrizePool | string | null; prize_pool_text?: string | null; tags?: string[] };
@@ -76,6 +77,12 @@ function persistDiscoveryCache(snapshot: DiscoveryCache | null) {
 let discoveryCache: DiscoveryCache | null = readStoredDiscoveryCache();
 let discoveryInFlight: Promise<DiscoveryCache> | null = null;
 let discoveryCacheVersion = 0;
+let discoveryProgress = 'Checking supported sources…';
+let discoveryRefreshError = '';
+function updateDiscoveryProgress(message: string) {
+  discoveryProgress = message;
+  window.dispatchEvent(new Event('discovery-progress'));
+}
 let liveDiscoverySnapshot: DiscoveryCache | null = null;
 export function getLiveDiscoverySnapshot() { return liveDiscoverySnapshot ?? discoveryCache; }
 export function isDiscoveryRefreshing() { return discoveryInFlight !== null; }
@@ -86,6 +93,8 @@ export function clearDiscoveryCache() {
   discoveryCache = null;
   liveDiscoverySnapshot = null;
   discoveryInFlight = null;
+  discoveryProgress = 'Checking supported sources…';
+  discoveryRefreshError = '';
   try { if (typeof window !== 'undefined') window.localStorage.removeItem(DISCOVERY_STORAGE_KEY); window.localStorage.removeItem(LEGACY_DISCOVERY_STORAGE_KEY); } catch { /* Ignore unavailable storage. */ }
 }
 
@@ -95,6 +104,8 @@ export function getFixedDiscoverySnapshot() { return discoveryCache; }
 export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
   if (discoveryInFlight) return discoveryInFlight;
   const version = discoveryCacheVersion;
+  discoveryRefreshError = '';
+  discoveryProgress = 'Checking supported sources…';
   const request = (async () => {
     const response = await fetch('/api/discovery/hackathons/stream', { credentials: 'same-origin', headers: { Accept: 'text/event-stream' } });
     if (!response.ok || !response.body) throw new Error('Could not start the event stream.');
@@ -123,8 +134,12 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
           const line = frame.split('\n').find(x=>x.startsWith('data: '));
           if (!line) continue;
           const payload = JSON.parse(line.slice(6));
-          if (name === 'hackathon' && payload?.id) {byId.set(payload.id,{...byId.get(payload.id),...payload});publishLive();}
-          if (name === 'source_done' && payload.status === 'failed') failed.add(String(payload.platform).toLowerCase());
+          if (name === 'hackathon' && payload?.id) {byId.set(payload.id,{...byId.get(payload.id),...payload});publishLive(); if (version === discoveryCacheVersion) updateDiscoveryProgress('Processing event information…');}
+          if (name === 'source_done') {
+            if (payload.status === 'failed') failed.add(String(payload.platform).toLowerCase());
+            const source = platforms.find(p => p.toLowerCase() === String(payload.platform).toLowerCase());
+            if (source && version === discoveryCacheVersion) updateDiscoveryProgress(`${source}: ${payload.status === 'failed' ? 'fetch failed' : 'source checked'}. Checking remaining sources…`);
+          }
           if (name === 'complete') {complete=true;generatedAt=payload.generated_at || new Date().toISOString();}
         }
       }
@@ -145,7 +160,7 @@ export async function refreshFixedDiscoverySnapshot(): Promise<DiscoveryCache> {
   discoveryInFlight=request;
   window.dispatchEvent(new Event('discovery-refresh-state'));
   try { return await request; } catch(error) {
-    if (version===discoveryCacheVersion) {liveDiscoverySnapshot=null;window.dispatchEvent(new Event('discovery-refresh-failed'));}
+    if (version===discoveryCacheVersion) {liveDiscoverySnapshot=null;discoveryRefreshError=error instanceof Error ? error.message : 'Unable to load hackathons.';window.dispatchEvent(new Event('discovery-refresh-failed'));}
     throw error;
   } finally { if (discoveryInFlight===request) {discoveryInFlight=null;window.dispatchEvent(new Event('discovery-refresh-state'));} }
 }
@@ -194,7 +209,7 @@ export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: {
   </article>;
 }
 export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) => void }) {
-  const [events, setEvents] = useState<Hackathon[]>(() => discoveryCache?.events ?? []); const [platformCounts, setPlatformCounts] = useState<Record<string, number>>(() => discoveryCache?.platformCounts ?? {}); const [generatedAt, setGeneratedAt] = useState<string | null>(() => discoveryCache?.generatedAt ?? null); const [connected, setConnected] = useState<boolean | null>(() => discoveryCache?.connected ?? null); const [loading, setLoading] = useState(() => discoveryCache === null); const [error, setError] = useState(''); const [search, setSearch] = useState(() => discoveryFilters.search); const [platform, setPlatform] = useState(() => discoveryFilters.platform); const [mode, setMode] = useState(() => discoveryFilters.mode); const [districtFilter, setDistrictFilter] = useState(() => discoveryFilters.districtFilter); const [page, setPage] = useState(() => discoveryFilters.page);
+  const [events, setEvents] = useState<Hackathon[]>(() => getLiveDiscoverySnapshot()?.events ?? []); const [platformCounts, setPlatformCounts] = useState<Record<string, number>>(() => discoveryCache?.platformCounts ?? {}); const [generatedAt, setGeneratedAt] = useState<string | null>(() => discoveryCache?.generatedAt ?? null); const [connected, setConnected] = useState<boolean | null>(() => discoveryCache?.connected ?? null); const [loading, setLoading] = useState(() => isDiscoveryRefreshing() || discoveryCache === null); const [error, setError] = useState(''); const [progress, setProgress] = useState(() => discoveryProgress); const [search, setSearch] = useState(() => discoveryFilters.search); const [platform, setPlatform] = useState(() => discoveryFilters.platform); const [mode, setMode] = useState(() => discoveryFilters.mode); const [districtFilter, setDistrictFilter] = useState(() => discoveryFilters.districtFilter); const [page, setPage] = useState(() => discoveryFilters.page);
   const [layout,setLayout] = useState("grid");
   const [failedUrls,setFailedUrls] = useState<ReadonlySet<string>>(()=>new Set());
   const markPosterFailed = useCallback((url:string)=>setFailedUrls(old=>old.has(url)?old:new Set([...old,url])),[]);
@@ -208,19 +223,23 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
     setEvents(snapshot.events); setPlatformCounts(snapshot.platformCounts); setGeneratedAt(snapshot.generatedAt); setConnected(snapshot.connected);
   },[]);
   const load = useCallback(async (forceRefresh = false) => {
-    if (!forceRefresh && discoveryCache) {applySnapshot(discoveryCache);setLoading(false);return;}
+    if (!forceRefresh && discoveryCache && !isDiscoveryRefreshing()) {applySnapshot(discoveryCache);setLoading(false);return;}
     setLoading(true);setError('');
     try {const snapshot=await refreshFixedDiscoverySnapshot();setFailedUrls(new Set());applySnapshot(snapshot);}
     catch (cause) {setError(cause instanceof Error ? cause.message : 'Unable to load hackathons.');}
-    finally {setLoading(false);}
+    finally {setLoading(isDiscoveryRefreshing());}
   },[applySnapshot]);
   useEffect(()=>{
-    void load();
-    const refresh=()=>{void load(true);};
+    const refresh=()=>{if(!isDiscoveryRefreshing()) void load(true);};
     const updated=()=>{if(discoveryCache){setFailedUrls(new Set());applySnapshot(discoveryCache);}};
-    window.addEventListener('refresh-discovery',refresh);
-    window.addEventListener('discovery-snapshot-updated',updated);
-    return ()=>{window.removeEventListener('refresh-discovery',refresh);window.removeEventListener('discovery-snapshot-updated',updated);};
+    const live=()=>{const snapshot=getLiveDiscoverySnapshot();if(snapshot)applySnapshot(snapshot);};
+    const state=()=>{const busy=isDiscoveryRefreshing();setLoading(busy);setProgress(discoveryProgress);if(busy)setError('');};
+    const failed=()=>{setError(discoveryRefreshError);if(discoveryCache)applySnapshot(discoveryCache);};
+    const report=()=>setProgress(discoveryProgress);
+    const listeners: Array<[string,()=>void]> = [['refresh-discovery',refresh],['discovery-snapshot-updated',updated],['discovery-live-update',live],['discovery-refresh-state',state],['discovery-refresh-failed',failed],['discovery-progress',report]];
+    for(const [name,handler] of listeners)window.addEventListener(name,handler);
+    live();void load();
+    return ()=>{for(const [name,handler] of listeners)window.removeEventListener(name,handler);};
   },[load,applySnapshot]);
   const districtOptions = useMemo(() => { const matches = new Map<string, DistrictMatch>(); for (const event of events) { const result = resolveDistrict(locationTag(event)); if (result.status === 'matched') matches.set(districtKey(result), result); } return [...matches.entries()].sort(([, a], [, b]) => `${a.district}, ${a.state}`.localeCompare(`${b.district}, ${b.state}`)); }, [events]);
   const filtered = useMemo(() => deduplicateEvents(events).filter(event => { const location = locationTag(event); const district = resolveDistrict(location); const districtText = district.status === 'matched' ? `${district.district} ${district.state}` : ''; const phrase = `${event.title} ${sourcePlatforms(event).join(' ')} ${location} ${districtText} ${(event.tags || []).join(' ')}`.toLowerCase(); if (search.trim() && !phrase.includes(search.trim().toLowerCase())) return false; if (platform !== 'All platforms' && !sourcePlatforms(event).some(p=>p.toLowerCase()===platform.toLowerCase())) return false; if (mode === 'Online' && normalizedMode(event.mode) !== 'Online') return false; if (mode === 'On-campus' && normalizedMode(event.mode) !== 'On-campus') return false; if (mode === 'Hybrid' && normalizedMode(event.mode) !== 'Hybrid') return false; return matchesDistrictFilter(location, districtFilter); }), [districtFilter, events, mode, platform, search]);
@@ -237,10 +256,11 @@ export function DiscoveryPage({ onViewDetails }: { onViewDetails: (id: string) =
   useEffect(() => { if (page > pageCount) goToPage(pageCount); }, [page, pageCount]);
   const pageEvents = ordered.slice((currentPage - 1) * EVENTS_PER_PAGE, currentPage * EVENTS_PER_PAGE);
   const countsLabel = platforms.map(name => `${name}: ${platformCounts[name.toLowerCase()] || 0}`).join(' · ');
-  return <div className="discovery-page"><section className="discovery-toolbar panel"><div className="discovery-intro"><div className={`connection-pill ${connected ? 'connected' : connected === false ? 'disconnected' : 'checking'}`}>{connected ? <Wifi size={14}/> : <WifiOff size={14}/>} {connected ? 'Scraper connected' : connected === false ? 'Scraper unavailable' : 'Checking scraper'}</div><p>Live opportunities aggregated from public hackathon listings. Discovery does not confirm student registration.</p></div><button className="button-secondary refresh-button" onClick={() => void load(true)} disabled={loading}><RefreshCw size={15} className={loading ? 'spin' : ''}/>{loading ? 'Fetching sources…' : 'Refresh events'}</button>
+  return <div className="discovery-page"><section className="discovery-toolbar panel"><div className="discovery-intro"><div className={`connection-pill ${connected ? 'connected' : connected === false ? 'disconnected' : 'checking'}`}>{connected ? <Wifi size={14}/> : <WifiOff size={14}/>} {connected ? 'Scraper connected' : connected === false ? 'Scraper unavailable' : 'Checking scraper'}</div><p>Live opportunities aggregated from public hackathon listings. Discovery does not confirm student registration.</p></div><button className="button-secondary refresh-button" onClick={() => {if(!isDiscoveryRefreshing())void load(true);}} disabled={loading}><RefreshCw size={15} className={loading ? 'spin' : ''}/>{loading ? 'Refreshing…' : 'Refresh events'}</button>
     <div className="discovery-filters"><label className="discovery-search"><Search size={15}/><input aria-label="Search hackathons" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search by event, platform, or location"/></label><select aria-label="Filter by platform" value={platform} onChange={event => updatePlatform(event.target.value)}><option>All platforms</option>{platforms.map(name => <option key={name}>{name}</option>)}</select><select aria-label="Filter by mode" value={mode} onChange={event => updateMode(event.target.value)}><option>All modes</option><option>Online</option><option>On-campus</option><option>Hybrid</option></select><select aria-label="Filter by district" value={districtFilter} onChange={event => updateDistrict(event.target.value)}><option value={ALL_DISTRICTS}>{ALL_DISTRICTS_LABEL}</option>{districtOptions.map(([key, district]) => <option key={key} value={key}>{district.district}, {district.state}</option>)}</select></div>
     <div className="ws-layout-controls"><label>Layout <select value={layout} onChange={e=>setLayout(e.target.value)}><option value="grid">Grid View</option><option value="list">List View</option></select></label></div><div className="discovery-meta"><span>{loading && events.length === 0 ? 'Loading events…' : `${filtered.length} of ${events.length} events · page ${currentPage} of ${pageCount}`}</span>{generatedAt && <span>Updated {formatDate(generatedAt)}</span>}</div></section>
-    {error && <div className="discovery-alert" role="alert"><WifiOff size={17}/><div><strong>Live discovery could not be loaded</strong><p>{error}</p><small>Previous successful results are retained.</small></div><button className="button-secondary" onClick={() => void load(true)} disabled={loading}>Try again</button></div>}
+    {error && <div className="discovery-alert" role="alert"><WifiOff size={17}/><div><strong>Live discovery could not be loaded</strong><p>{error}</p>{events.length>0 && <small>Previously loaded results are retained.</small>}</div><button className="button-secondary" onClick={() => void load(true)} disabled={loading}>Retry</button></div>}
+    {shouldShowDiscoverySkeleton(loading,events.length) && <DiscoverySkeleton layout={layout} progress={progress}/>}
     {!error && !loading && events.length === 0 && <section className="panel discovery-empty"><CalendarDays size={23}/><strong>The scraper returned no upcoming events</strong><span>The service is responding, but its current source fetches did not produce active event listings. Try refreshing later.</span>{countsLabel && <small>Source counts: {countsLabel}</small>}</section>}
     {!error && events.length > 0 && !loading && filtered.length === 0 && <section className="panel discovery-empty"><Search size={22}/><strong>No events match these filters</strong><span>Change or clear the search and filters to see more results.</span><button className="button-secondary" onClick={clearFilters}>Clear filters</button></section>}
     {pageEvents.length > 0 && <><div className={"event-grid "+(layout==="list"?"list-view":"")}>{pageEvents.map((event, index) => <EventCard key={event.id || event.url || `${event.title}-${(currentPage - 1) * EVENTS_PER_PAGE + index}`} event={event} onViewDetails={onViewDetails} failedUrls={failedUrls} onPosterError={markPosterFailed}/>)}</div>{pageCount > 1 && <nav className="discovery-pagination" aria-label="Hackathon result pages"><button className="button-secondary" onClick={() => goToPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button><span>Page {currentPage} of {pageCount}</span><button className="button-secondary" onClick={() => goToPage(currentPage + 1)} disabled={currentPage === pageCount}>Next</button></nav>}</>}
