@@ -12,3 +12,12 @@ describe('event details presentation', () => {
     expect(httpUrl('javascript:alert(1)')).toBeNull();
   });
 });
+
+it('keeps theme introductions and closing prose out of the cards', () => {
+  const result = parseDescription('Themes\nThis edition features nine exciting themes, including two newly introduced domains, empowering participants to innovate across multiple fronts:\nWeb3 & Blockchain\nDefence Systems\nHealthcare\nFinTech\nCybersecurity\nEduTech\nGame Development\nAR/VR\nLogistics\nParticipants may also explore Open Innovation, submitting any hardware or software solution that pushes boundaries.');
+  expect(result.groups.Themes).toEqual(['Web3 & Blockchain','Defence Systems','Healthcare','FinTech','Cybersecurity','EduTech','Game Development','AR/VR','Logistics']);
+  expect(result.groups['Theme context']).toHaveLength(2);
+});
+it('retains a genuine theme description', () => {
+  expect(parseDescription('Themes\nHealthcare: Build tools for patient care.').groups.Themes).toEqual(['Healthcare: Build tools for patient care.']);
+});
