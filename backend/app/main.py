@@ -4,13 +4,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from app.routes import auth, discovery, health, admin_overview, dashboard
+from app.routes import auth, discovery, health, admin_overview, dashboard, students
+from app.database import engine
+from app.models.participation import StudentProfile
 from app.services.bootstrap import initialize_accounts
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Idempotent baseline for the fresh managed schema; migration history will replace this
     # bootstrap call as the model set expands. Existing account rows are never overwritten.
+    if engine is not None:
+        StudentProfile.__table__.create(engine, checkfirst=True)
+        students.StudentRoster.__table__.create(engine, checkfirst=True)
     initialize_accounts()
     yield
 
@@ -21,6 +26,7 @@ app.include_router(auth.router)
 app.include_router(discovery.router)
 app.include_router(admin_overview.router)
 app.include_router(dashboard.router)
+app.include_router(students.router)
 
 frontend_dist = os.getenv('FRONTEND_DIST_DIR', '')
 if frontend_dist and os.path.isfile(os.path.join(frontend_dist, 'index.html')):
