@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, CalendarDays, MapPin, BookOpen, Award } from '
 import { EventBanner, EventOverview, Eligibility, InformationSection, PrizeDistribution, ParticipantBenefits, ThemesGrid, EventResources, AdditionalInformation, parseDescription, type Prize } from './EventDetailSections';
 import './discovery.css';
 import './event-details.css';
+import { ExpandableDescription } from './ExpandableDescription';
 
 type HackathonDetail = {
   poster_url?: string | null; banner_url?: string | null; poster_urls?: string[];
@@ -85,7 +86,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
     <div className="hd-tab-panel" role="tabpanel" id={tabId+'-panel-'+tab} aria-labelledby={tabId+'-'+tab} tabIndex={0}>
       <div className="hd-content" key={tab}>
         {tab==='overview' && <>
-          <InformationSection title="About the Event" icon={BookOpen}><div className="hd-copy">{groups['About the Event']?.length ? groups['About the Event'].map(line=><p key={line}>{line}</p>) : <p className="hd-muted">Description not listed by the source.</p>}</div></InformationSection>
+          <InformationSection title="About the Event" icon={BookOpen}><ExpandableDescription>{groups['About the Event']?.length ? groups['About the Event'].map(line=><p key={line}>{line}</p>) : <p className="hd-muted">Description not listed by the source.</p>}</ExpandableDescription></InformationSection>
           <EventOverview rows={[["Organizer",event.organizer],["Event mode",mode],["Location",showLocation ? event.location : null],["Event dates",eventDates],["Duration",event.duration]]}/>
         </>}
         {tab==='themes' && <ThemesGrid themes={groups.Themes || []} context={groups['Theme context'] || []}/>}
