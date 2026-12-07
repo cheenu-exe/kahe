@@ -13,5 +13,5 @@ export function FallbackPoster({ eventKey, className }: { eventKey: string; clas
   const src = fallbackPoster(eventKey);
   const [failed, setFailed] = useState<string>();
   if (failed === src) return <div className={className}>Illustrative image unavailable</div>;
-  return <img className={className} src={src} alt="Illustrative hackathon image (not official poster)" loading="lazy" onError={() => setFailed(src)} />;
+  return <img className={className} style={{ display: 'block', width: '100%', aspectRatio: '16 / 9', height: 'auto', objectFit: 'cover', objectPosition: 'center' }} src={src} alt="Illustrative hackathon image (not official poster)" loading="lazy" onError={() => setFailed(src)} />;
 }
