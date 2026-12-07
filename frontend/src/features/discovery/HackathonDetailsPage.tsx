@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Trophy, CheckCircle, Layers, FileText, CalendarDays, MapPin } from 'lucide-react';
 import './discovery.css';
 
 type HackathonDetail = {
@@ -9,7 +9,7 @@ type HackathonDetail = {
   registration_start?: string | null; registration_deadline?: string | null;
   url?: string; event_url?: string | null; registration_url?: string | null;
   organizer?: string | null; team_size?: string | null; eligibility?: string | null;
-  prize_pool_text?: string | null; description_text?: string | null; tags?: string[];
+  prize_pool_text?: string | null; duration?: string | null; registration_fee?: string | number | null; description_text?: string | null; tags?: string[];
 };
 const httpUrl = (raw?: string | null) => { try { const url = new URL(raw || ''); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; } };
 // A date without a time is read as local time; endOfDay keeps a deadline open through that day.
@@ -30,21 +30,36 @@ function Card({ title, rows }: { title: string; rows: Array<[string, string | nu
 }
 
 const SECTION_NAMES = ['Event Overview','About the Event','Event Timeline','Prize Pool','Prize Distribution','Additional Rewards','Themes & Domains','Open Innovation','Participant Benefits','Registration Information','Eligibility','Rules and Guidelines','Resources','Contact Information'];
-function StructuredDescription({ description }: { description?: string | null }) {
+function StructuredDescription({ description, tags }: { description?: string | null; tags?: string[] }) {
   const sections: { title: string; lines: string[] }[] = [{ title: 'About the Event', lines: [] }];
   for (const raw of (description || '').replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trim();
     const heading = line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim();
     const title = SECTION_NAMES.find(name => name.toLowerCase() === heading.toLowerCase());
     if (title) sections.push({ title, lines: [] });
-    else if (line) sections[sections.length - 1].lines.push(line);
+    else if (line && !/^\|?[\s:|-]+\|?$/.test(line)) sections[sections.length - 1].lines.push(line);
   }
-  const visible = sections.filter(section => section.lines.length);
-  if (!visible.length) return <section className="panel detail-panel"><h2>About the Event</h2><p>No description was provided by the source.</p></section>;
-  return <>{visible.map((section, index) => <section className="panel detail-panel" key={index}>
-    <h2>{section.title}</h2>
-    {section.lines.map((line, i) => <p className="detail-description" key={i}>{line.replace(/^[-*]\s+/, '• ').replace(/\*\*/g, '')}</p>)}
-  </section>)}</>;
+  if (!sections.some(s => s.title === 'Themes & Domains') && tags?.length) sections.push({title:'Themes & Domains',lines:tags});
+  const clean = (line: string) => line.replace(/^[-*]\s+|^\d+\.\s+/, '').replace(/\*\*/g, '');
+  const cells = (line: string) => line.split('|').map(s => s.trim()).filter(Boolean);
+  return <div className="event-editorial">{sections.filter(s => s.lines.length).map((section,index) => {
+    const prize = section.title === 'Prize Pool' || section.title === 'Prize Distribution';
+    const themes = section.title === 'Themes & Domains';
+    const benefits = section.title === 'Participant Benefits' || section.title === 'Additional Rewards';
+    const resources = section.title === 'Resources';
+    const lines = section.lines.filter(line => !/^\|\s*(Position|Resource)\s*\|/i.test(line));
+    return <section className="event-editorial-section" key={index}><h2>{section.title}</h2>
+      <div className={prize ? 'event-prize-grid' : themes ? 'event-theme-grid' : benefits ? 'event-benefit-grid' : resources ? 'event-resource-grid' : 'event-copy'}>
+      {lines.map((raw,i) => {
+        const line = clean(raw); const columns = cells(line);
+        if (prize) return <div className="event-prize-tile" key={i}><Trophy size={18}/><strong>{columns.length > 1 ? columns[1] : line}</strong>{columns.length > 1 && <small>{columns[0]}</small>}</div>;
+        if (themes) return <div className="event-theme-tile" key={i}><Layers size={18}/><span>{line}</span></div>;
+        if (benefits) return <div className="event-benefit" key={i}><CheckCircle size={16}/><span>{line}</span></div>;
+        if (resources) { const url = httpUrl(line.match(/https?:\/\/[^\s|)]+/)?.[0]); return <div className="event-resource" key={i}><FileText size={18}/>{url ? <a href={url} target="_blank" rel="noopener noreferrer">{columns.length > 1 ? columns[0] : line}<ArrowUpRight size={14}/></a> : <span>{line}</span>}</div>; }
+        return <p key={i}>{columns.length > 1 ? columns.join(' · ') : line}</p>;
+      })}
+      </div></section>;
+  })}{!description?.trim() && <p>No description was provided by the source.</p>}</div>;
 }
 
 export function EventDetails({ event }: { event: HackathonDetail }) {
@@ -62,12 +77,14 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   const showLocation = mode !== 'Online';
   const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', event.prize_pool_text]] as const).filter(([, value]) => !value).map(([label]) => label);
   return <>
-    <header className="panel detail-hero">
+    <header className="panel detail-hero event-editorial-hero">
       <div>
         <div className="detail-kicker">{event.platform || 'Hackathon'}{mode ? ` · ${mode}` : ''}</div>
         <h1>{event.title || 'Untitled hackathon'}</h1>
         {state !== 'unknown' && <span className={`event-state ${state === 'upcoming' ? 'unknown' : state}`}>{state === 'open' ? 'Registration open' : state === 'closed' ? 'Registration closed' : 'Registration not yet open'}</span>}
-        {event.tags?.length ? <div className="event-tags">{event.tags.map((tag, index) => <span key={`${tag}-${index}`}>{tag}</span>)}</div> : null}
+        {event.organizer && <p>Organized by {event.organizer}</p>}
+        <div className="event-meta">{eventDates && <span><CalendarDays size={15}/>{eventDates}</span>}{showLocation && event.location && <span><MapPin size={15}/>{event.location}</span>}{event.registration_fee != null && <span>{String(event.registration_fee)}</span>}</div>
+        <div className="event-stat-grid">{event.prize_pool_text && <div><small>Total prize pool</small><strong>{event.prize_pool_text}</strong></div>}{event.duration && <div><small>Hackathon duration</small><strong>{event.duration}</strong></div>}</div>
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
@@ -80,7 +97,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
     </div>
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
-    <StructuredDescription description={event.description_text}/>
+    <StructuredDescription description={event.description_text} tags={event.tags}/>
   </>;
 }
 
