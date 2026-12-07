@@ -6,7 +6,7 @@
 .df-layout-options{position:absolute;top:calc(100% + 6px);right:0;min-width:160px;z-index:20;border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-background);padding:var(--space-1)}
 .df-layout-options button{display:flex;align-items:center;gap:var(--space-2);width:100%;padding:var(--space-3);border:0;background:transparent;color:var(--color-text);border-radius:8px;text-align:left;white-space:nowrap}
 .df-layout-options button[aria-pressed=true]{background:var(--color-green-soft);color:var(--color-green-dark)}
-.df-layout-options button svg:last-child{margin-left:auto}
+.df-layout-options button>svg{flex:none}.df-layout-options button>span:first-of-type{flex:1;text-align:left}.df-layout-check{width:16px;flex:none;display:grid;place-items:center}
 .df-dialog{width:min(720px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--color-border);border-radius:var(--radius-panel);color:var(--color-text);background:var(--color-background);overflow:hidden}
 .df-dialog[open]{display:flex;flex-direction:column}
 .df-dialog::backdrop{background:var(--color-text);opacity:.22}
@@ -20,3 +20,16 @@
 .df-dialog footer{padding:var(--space-4) var(--space-5)}
 .df-dialog footer>div{display:flex;justify-content:space-between;gap:var(--space-2)}
 @media(max-width:640px){.discovery-page .discovery-control-row{flex-wrap:wrap}.discovery-control-row .discovery-search{flex:1 0 100%}.df-fields{grid-template-columns:1fr}.df-dialog header,.df-dialog footer{padding:var(--space-3)}.df-dialog h2{font-size:20px}}
+
+.df-dialog header,.df-dialog footer{flex-shrink:0}
+.df-dialog .df-fields{flex:1 1 auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.df-select{min-width:0}
+.df-select-trigger{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:42px;padding:10px var(--space-3);border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-background);color:var(--color-text);font:inherit;font-size:13px;text-align:left}
+.df-select-trigger span{min-width:0;overflow-wrap:anywhere}.df-select-trigger svg{flex:none}
+.df-select-options{margin-top:4px;max-height:190px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid var(--color-border);border-radius:var(--radius-card);padding:4px;background:var(--color-background)}
+.df-select-options button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;border:0;border-radius:8px;padding:10px;text-align:left;background:transparent;color:var(--color-text);font:inherit;font-size:13px}
+.df-select-options button span{min-width:0;overflow-wrap:anywhere}.df-select-options button svg{flex:none}
+.df-select-options button[aria-selected=true],.df-select-options button:not(:disabled):hover{background:var(--color-green-soft);color:var(--color-green-dark)}
+.df-select-options button:disabled{color:var(--color-muted);opacity:.65;cursor:not-allowed}
+.df-select-options button:focus-visible{outline-offset:-2px}
+.df-layout-options{max-width:calc(100vw - 24px);max-height:180px;overflow-y:auto}
