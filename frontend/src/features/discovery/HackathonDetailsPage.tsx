@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Trophy, CheckCircle, Layers, FileText, CalendarDays, MapPin } from 'lucide-react';
 import './discovery.css';
+import { EventPoster } from './EventPoster';
 
 type HackathonDetail = {
-  poster_url?: string | null; banner_url?: string | null;
+  id?: string; poster_urls?: string[]; poster_url?: string | null; banner_url?: string | null;
   title?: string; platform?: string; mode?: string; location?: string | null;
   event_start_date?: string | null; event_end_date?: string | null;
   registration_start?: string | null; registration_deadline?: string | null;
@@ -68,8 +69,6 @@ function StructuredDescription({ description, tags }: { description?: string | n
 }
 
 export function EventDetails({ event }: { event: HackathonDetail }) {
-  const poster = httpUrl(event.poster_url) || httpUrl(event.banner_url);
-  const [failedPoster,setFailedPoster] = useState<string|null>(null);
   const state = registrationState(event);
   const eventUrl = httpUrl(event.event_url) || httpUrl(event.url);
   const registerUrl = httpUrl(event.registration_url);
@@ -93,7 +92,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    {poster && failedPoster !== poster ? <img className="event-poster" style={{maxHeight:220,objectFit:"contain"}} src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
+    <EventPoster event={event} fullSize/>
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
     <StructuredDescription description={event.description_text} tags={event.tags}/>
