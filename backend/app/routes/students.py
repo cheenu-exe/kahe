@@ -104,3 +104,50 @@ def remove_student(student_id: int, payload: RemoveStudent, _admin=Depends(requi
     db.execute(delete(AuthSession).where(AuthSession.user_id == student_id))
     db.commit()
     return {'removed': True}
+
+
+from typing import Literal
+from app.models.discovery import SavedHackathon
+
+class AccountActionItem(BaseModel):
+    id: int
+    roll_number: str = Field(max_length=64)
+
+class AccountAction(BaseModel):
+    action: Literal['deactivate', 'delete']
+    students: list[AccountActionItem] = Field(min_length=1, max_length=500)
+    confirmation: Literal['CONFIRM']
+
+@router.post('/actions')
+def account_actions(payload: AccountAction, _admin=Depends(require_roles('admin')),
+                    _csrf=Depends(require_csrf), db: Session=Depends(get_db)):
+    ids = [item.id for item in payload.students]
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, 'Duplicate student selection.')
+    users = db.scalars(select(User).where(User.id.in_(ids), User.role == 'student').order_by(User.id).with_for_update()).all()
+    if len(users) != len(ids):
+        raise HTTPException(404, 'One or more students no longer exist.')
+    rolls = {item.id: item.roll_number for item in payload.students}
+    for user in users:
+        roster = db.get(StudentRoster, user.id)
+        if not roster or roster.roll_number != rolls[user.id]:
+            raise HTTPException(400, 'Every selected roll number must match exactly.')
+    if payload.action == 'delete':
+        for model in (EvidenceSubmission, VerifiedParticipation):
+            if db.scalar(select(model.id).where(model.student_id.in_(ids)).limit(1)) is not None:
+                raise HTTPException(409, 'Academic records exist. Deactivate these accounts instead.')
+    try:
+        db.execute(delete(AuthSession).where(AuthSession.user_id.in_(ids)))
+        if payload.action == 'deactivate':
+            for user in users:
+                user.is_active = False
+        else:
+            for model in (SavedHackathon, StudentRoster, StudentProfile):
+                db.execute(delete(model).where(model.student_id.in_(ids)))
+            for user in users:
+                db.delete(user)
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Related records prevent deletion. Deactivate instead.') from exc
+    return {'affected': len(ids), 'action': payload.action}
