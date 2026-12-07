@@ -1,3 +1,4 @@
+import { FallbackPoster } from './FallbackPoster';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Clock3, MapPin, RefreshCw, Search, Wifi, WifiOff } from 'lucide-react';
 import { ALL_DISTRICTS, districtKey, matchesDistrictFilter, resolveDistrict, type DistrictMatch } from './districts';
@@ -172,7 +173,7 @@ export function safeEventUrl(value?: string | null) { try { const url = new URL(
 function shortDate(value?: string | null) { const date = new Date(value || ''); return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date); }
 function duration(event: Hackathon) { const start = shortDate(event.start_date); const end = shortDate(event.end_date); if (start && end) return start === end ? start : `${start} – ${end}`; return start ? `Starts ${start}` : end ? `Ends ${end}` : 'Dates not listed'; }
 function posterCandidates(event: Hackathon): string[] {
-  return [...new Set([safeEventUrl(event.poster_url),safeEventUrl(event.banner_url),...(event.poster_urls||[]).map(safeEventUrl)].filter((url): url is string => Boolean(url && url.startsWith('https:'))))];
+  return [...new Set([safeEventUrl(event.poster_url),safeEventUrl(event.banner_url),...(event.poster_urls||[]).map(safeEventUrl)].filter((url): url is string => Boolean(url)))];
 }
 export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: { event: Hackathon; onViewDetails: (id: string) => void; failedUrls?: ReadonlySet<string>; onPosterError?: (url:string)=>void }) {
   const status = eventStatus(event); const mode = normalizedMode(event.mode); const eventUrl = safeEventUrl(event.registration_url) || safeEventUrl(event.url);
@@ -185,7 +186,7 @@ export function EventCard({ event, onViewDetails, failedUrls, onPosterError }: {
     if(onPosterError) onPosterError(url);
     else setLocalFailures(old=>new Set([...old,url]));
   };
-  return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <div className="event-poster">{candidates.length ? "Source image could not load" : "Source poster unavailable"}</div>}
+  return <article className="panel event-card">{poster ? <img className="event-poster" src={poster} alt="Event poster" loading="lazy" referrerPolicy="no-referrer" onError={()=>handlePosterError(poster)}/> : <FallbackPoster eventKey={event.id || event.title} className="event-poster"/>}
     <div className="event-card-top"><span className="platform-label">{sourcePlatforms(event).join(' · ') || 'Unknown source'}</span><span className={`event-state ${status === 'Registration open' ? 'open' : status === 'Registration closed' ? 'closed' : 'unknown'}`}>{status}</span></div>
     <h2>{event.title || 'Untitled hackathon'}</h2>
     <div className="event-details"><span>{event.organizer || "Organizer unavailable"}</span><span>Registration deadline: {formatDate(event.registration_end)}</span><span><CalendarDays size={14}/>{duration(event)}</span>{location && <span className="event-location"><MapPin size={14}/>{location}</span>}<span><Clock3 size={14}/>{mode}</span></div>

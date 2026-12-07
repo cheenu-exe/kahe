@@ -1,3 +1,4 @@
+import { FallbackPoster } from './FallbackPoster';
 import { useState, type ReactNode } from 'react';
 import { Award, Trophy, Medal, Layers, FileText, CalendarDays, MapPin, Users, GraduationCap, Wallet, Clock, Globe, Shield, ShieldCheck, HeartPulse, Gamepad2, Glasses, Truck, Network, CheckCircle, Info, BookOpen, ExternalLink, Mail, Utensils, Bed, type LucideIcon } from 'lucide-react';
 
@@ -67,11 +68,11 @@ export function InformationRows({rows}: {rows: Array<[string, string | null | un
 }
 export function EventOverview({rows}: {rows: Array<[string, string | null | undefined]>}) { return <InformationSection title="Event Overview" icon={CalendarDays}><InformationRows rows={rows}/></InformationSection>; }
 export function Eligibility({rows}: {rows: Array<[string, string | null | undefined]>}) { return rows.some(([,v])=>v) ? <InformationSection title="Registration & eligibility" icon={GraduationCap}><InformationRows rows={rows}/></InformationSection> : null; }
-export function EventBanner({title, poster, banner, candidates = []}: {title?: string; poster?: string|null; banner?: string|null; candidates?: string[]}) {
+export function EventBanner({eventKey, title, poster, banner, candidates = []}: {eventKey: string; title?: string; poster?: string|null; banner?: string|null; candidates?: string[]}) {
   const [failed, setFailed] = useState<string[]>([]);
   const urls = [...new Set([poster,banner,...candidates].map(httpUrl).filter((u): u is string => !!u))];
   const current = urls.find(u=>!failed.includes(u));
-  return <div className="hd-banner">{current ? <img src={current} alt={(title || 'Hackathon') + ' event poster'} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(old=>[...old,current])}/> : <div className="hd-placeholder">{urls.length ? 'Source image could not load' : 'Source poster unavailable'}</div>}</div>;
+  return <div className="hd-banner">{current ? <img src={current} alt={(title || 'Hackathon') + ' event poster'} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(old=>[...old,current])}/> : <FallbackPoster eventKey={eventKey}/>}</div>;
 }
 export function PrizeCard({prize, index}: {prize: Prize; index: number}) {
   const Icon = index === 0 ? Trophy : index < 3 ? Medal : Award;

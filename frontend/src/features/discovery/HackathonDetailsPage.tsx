@@ -69,7 +69,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
       </div>
       {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
-    <EventBanner title={event.title} poster={event.poster_url} banner={event.banner_url} candidates={event.poster_urls}/>
+    <EventBanner key={event.id} eventKey={event.id || event.title} title={event.title} poster={event.poster_url} banner={event.banner_url} candidates={event.poster_urls}/>
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     <div className="hd-tabs" role="tablist" aria-label="Event details sections" aria-orientation="horizontal">
       {DETAIL_TABS.map(([key,label],index)=><button key={key} ref={node=>{tabRefs.current[index]=node;}} type="button" role="tab" id={tabId+'-'+key} aria-controls={tabId+'-panel-'+key} aria-selected={tab===key} tabIndex={tab===key?0:-1} onClick={()=>activate(index)} onKeyDown={e=>{
