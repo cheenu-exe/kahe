@@ -29,14 +29,32 @@ function Card({ title, rows }: { title: string; rows: Array<[string, string | nu
   return filled.length ? <section className="panel detail-panel"><h2>{title}</h2><dl>{filled.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></section> : null;
 }
 
+const SECTION_NAMES = ['Event Overview','About the Event','Event Timeline','Prize Pool','Prize Distribution','Additional Rewards','Themes & Domains','Open Innovation','Participant Benefits','Registration Information','Eligibility','Rules and Guidelines','Resources','Contact Information'];
+function StructuredDescription({ description }: { description?: string | null }) {
+  const sections: { title: string; lines: string[] }[] = [{ title: 'About the Event', lines: [] }];
+  for (const raw of (description || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    const heading = line.replace(/^#{1,6}\s+/, '').replace(/\*\*/g, '').replace(/:$/, '').trim();
+    const title = SECTION_NAMES.find(name => name.toLowerCase() === heading.toLowerCase());
+    if (title) sections.push({ title, lines: [] });
+    else if (line) sections[sections.length - 1].lines.push(line);
+  }
+  const visible = sections.filter(section => section.lines.length);
+  if (!visible.length) return <section className="panel detail-panel"><h2>About the Event</h2><p>No description was provided by the source.</p></section>;
+  return <>{visible.map((section, index) => <section className="panel detail-panel" key={index}>
+    <h2>{section.title}</h2>
+    {section.lines.map((line, i) => <p className="detail-description" key={i}>{line.replace(/^[-*]\s+/, '• ').replace(/\*\*/g, '')}</p>)}
+  </section>)}</>;
+}
+
 export function EventDetails({ event }: { event: HackathonDetail }) {
   const poster = httpUrl(event.poster_url) || httpUrl(event.banner_url);
   const [failedPoster,setFailedPoster] = useState<string|null>(null);
   const state = registrationState(event);
   const eventUrl = httpUrl(event.event_url) || httpUrl(event.url);
-  const registerUrl = httpUrl(event.registration_url) || eventUrl;
+  const registerUrl = httpUrl(event.registration_url);
   const canRegister = state === 'open' || state === 'unknown';
-  const link = canRegister ? registerUrl : eventUrl;
+  const link = (canRegister && registerUrl) || eventUrl;
   const start = format(parseDate(event.event_start_date)); const end = format(parseDate(event.event_end_date));
   const eventDates = start && end ? (start === end ? start : `${start} – ${end}`) : start ? `Starts ${start}` : end ? `Ends ${end}` : null;
   const opens = format(parseDate(event.registration_start)); const closes = format(parseDate(event.registration_deadline));
@@ -51,7 +69,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
         {state !== 'unknown' && <span className={`event-state ${state === 'upcoming' ? 'unknown' : state}`}>{state === 'open' ? 'Registration open' : state === 'closed' ? 'Registration closed' : 'Registration not yet open'}</span>}
         {event.tags?.length ? <div className="event-tags">{event.tags.map((tag, index) => <span key={`${tag}-${index}`}>{tag}</span>)}</div> : null}
       </div>
-      {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
+      {link ? <a className="button-primary" href={link} target="_blank" rel="noopener noreferrer">{canRegister && registerUrl ? 'Register' : 'View event page'} <ArrowUpRight size={15}/></a> : <span className="detail-note">Event link not available</span>}
     </header>
     {poster && failedPoster !== poster ? <img className="event-poster" src={poster} alt={`${event.title || "Hackathon"} event poster`} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailedPoster(poster)}/> : <div className="event-poster">{poster ? "Source image could not load" : "Source poster unavailable"}</div>}
     <div className="detail-cards">
@@ -62,7 +80,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
     </div>
     {canRegister && eventUrl && link !== eventUrl && <a className="detail-text-link" href={eventUrl} target="_blank" rel="noopener noreferrer">Open event page <ArrowUpRight size={14}/></a>}
     {missing.length > 0 && <div className="detail-note">Not listed by the source: {missing.join(', ')}</div>}
-    <section className="panel detail-panel"><h2>About this event</h2><p className="detail-description">{event.description_text || 'No description was provided by the source.'}</p></section>
+    <StructuredDescription description={event.description_text}/>
   </>;
 }
 
