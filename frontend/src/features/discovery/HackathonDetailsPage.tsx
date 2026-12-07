@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, CalendarDays, MapPin, BookOpen, Award } from 'lucide-react';
 import { EventBanner, EventOverview, Eligibility, InformationSection, PrizeDistribution, ParticipantBenefits, ThemesGrid, EventResources, AdditionalInformation, parseDescription, type Prize } from './EventDetailSections';
-import './event-details.css';
 import './discovery.css';
+import './event-details.css';
 
 type HackathonDetail = {
   poster_url?: string | null; banner_url?: string | null; poster_urls?: string[];
@@ -43,7 +43,7 @@ export function EventDetails({ event }: { event: HackathonDetail }) {
   const opens = format(parseDate(event.registration_start)); const closes = format(parseDate(event.registration_deadline));
   const mode = MODES[(event.mode || '').toLowerCase()] || null;
   const showLocation = mode !== 'Online';
-  const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', event.prize_pool_text]] as const).filter(([, value]) => !value).map(([label]) => label);
+  const missing = ([['organizer', event.organizer], ['team size', event.team_size], ['eligibility', event.eligibility], ['registration start', opens], ['registration end', closes], ['prize pool', total]] as const).filter(([, value]) => !value).map(([label]) => label);
   return <>
     <header className="panel detail-hero event-editorial-hero">
       <div>
@@ -87,6 +87,6 @@ export function HackathonDetailsPage({ id, onBack, initialEvent }: { id: string;
   if (error || !event) return <div className="panel detail-state" role="alert"><h2>Event details unavailable</h2><p>{error || 'The event response was empty.'}</p><button className="button-secondary" onClick={onBack}>Back to discovery</button></div>;
   return <div className="hackathon-detail">
     <button className="detail-back" onClick={onBack}><ArrowLeft size={16}/> Back to discovery</button>
-    <EventDetails event={event}/>
+    <EventDetails key={id} event={event}/>
   </div>;
 }
