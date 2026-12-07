@@ -66,3 +66,41 @@ def create_student(payload: StudentCreate, _admin=Depends(require_roles('admin')
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, 'Email or roll number already exists.') from exc
+
+
+from sqlalchemy import delete
+from app.models.auth import AuthSession
+from app.models.participation import EvidenceSubmission, VerifiedParticipation
+
+@router.get('/{student_id}')
+def student_overview(student_id: int, _admin=Depends(require_roles('admin')), db: Session=Depends(get_db)):
+    row = db.execute(select(User, StudentProfile, StudentRoster)
+        .outerjoin(StudentProfile, StudentProfile.student_id == User.id)
+        .outerjoin(StudentRoster, StudentRoster.student_id == User.id)
+        .where(User.id == student_id, User.role == 'student')).first()
+    if not row:
+        raise HTTPException(404, 'Student not found.')
+    history = db.execute(select(VerifiedParticipation.event_id, EvidenceSubmission.event_title, VerifiedParticipation.approved_at)
+        .join(EvidenceSubmission, EvidenceSubmission.id == VerifiedParticipation.submission_id)
+        .where(VerifiedParticipation.student_id == student_id)
+        .order_by(VerifiedParticipation.approved_at.desc())).mappings().all()
+    return dict(student=record(*row), registered=None, upcoming=None, achievements=None,
+                participated=len(history), history=[dict(item) for item in history])
+
+class RemoveStudent(BaseModel):
+    roll_number: str = Field(min_length=1, max_length=64)
+    confirmation: str = Field(max_length=16)
+
+@router.post('/{student_id}/remove')
+def remove_student(student_id: int, payload: RemoveStudent, _admin=Depends(require_roles('admin')),
+                   _csrf=Depends(require_csrf), db: Session=Depends(get_db)):
+    user = db.scalar(select(User).where(User.id == student_id, User.role == 'student').with_for_update())
+    roster = db.get(StudentRoster, student_id)
+    if not user:
+        raise HTTPException(404, 'Student not found.')
+    if not roster or payload.roll_number != roster.roll_number or payload.confirmation != 'CONFIRM':
+        raise HTTPException(400, 'Enter the exact student roll number and CONFIRM.')
+    user.is_active = False
+    db.execute(delete(AuthSession).where(AuthSession.user_id == student_id))
+    db.commit()
+    return {'removed': True}
