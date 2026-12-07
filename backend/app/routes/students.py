@@ -114,7 +114,7 @@ class AccountActionItem(BaseModel):
     roll_number: str = Field(max_length=64)
 
 class AccountAction(BaseModel):
-    action: Literal['deactivate', 'delete']
+    action: Literal['activate', 'deactivate', 'delete']
     students: list[AccountActionItem] = Field(min_length=1, max_length=500)
     confirmation: Literal['CONFIRM']
 
@@ -138,9 +138,9 @@ def account_actions(payload: AccountAction, _admin=Depends(require_roles('admin'
                 raise HTTPException(409, 'Academic records exist. Deactivate these accounts instead.')
     try:
         db.execute(delete(AuthSession).where(AuthSession.user_id.in_(ids)))
-        if payload.action == 'deactivate':
+        if payload.action in ('activate', 'deactivate'):
             for user in users:
-                user.is_active = False
+                user.is_active = payload.action == 'activate'
         else:
             for model in (SavedHackathon, StudentRoster, StudentProfile):
                 db.execute(delete(model).where(model.student_id.in_(ids)))
